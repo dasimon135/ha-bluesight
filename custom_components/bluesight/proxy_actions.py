@@ -39,7 +39,9 @@ if TYPE_CHECKING:
     from .coordinator import BlueSightCoordinator
 
 
-def _refuse(key: str, **placeholders: object) -> ServiceValidationError:
+def refusal(key: str, **placeholders: object) -> ServiceValidationError:
+    """A translated refusal. Public for the Repair flows, which refuse in the
+    same words when an issue asks for something they cannot run."""
     return ServiceValidationError(
         translation_domain=DOMAIN,
         translation_key=key,
@@ -60,7 +62,7 @@ def _check_incident(
     data = coordinator.data
     open_keys = {i.key for i in data.incidents} if data is not None else set()
     if incident_key not in open_keys:
-        raise _refuse("incident_resolved")
+        raise refusal("incident_resolved")
 
 
 def _proxy_name(coordinator: BlueSightCoordinator, source: str) -> str:
@@ -76,7 +78,7 @@ def _restart_entity(
     BlueSight may press right now."""
     device_id = coordinator.proxy_device_id_for(source)
     if device_id is None:
-        raise _refuse("proxy_unknown", source=source)
+        raise refusal("proxy_unknown", source=source)
     proxy = _proxy_name(coordinator, source)
     entities = er.async_entries_for_device(er.async_get(hass), device_id)
     entity_id = restart_button(
@@ -89,10 +91,10 @@ def _restart_entity(
         for e in entities
     )
     if entity_id is None:
-        raise _refuse("no_restart_button", proxy=proxy)
+        raise refusal("no_restart_button", proxy=proxy)
     left = coordinator.ledger.restart_cooldown_left(source)
     if left is not None:
-        raise _refuse(
+        raise refusal(
             "restart_cooldown", proxy=proxy, minutes=max(1, math.ceil(left / 60))
         )
     return entity_id
@@ -112,9 +114,9 @@ def _owner(
     )
     entry = hass.config_entries.async_get_entry(entry_id) if entry_id else None
     if entry is None:
-        raise _refuse("owner_unknown", address=address)
+        raise refusal("owner_unknown", address=address)
     if entry.domain == DOMAIN:
-        raise _refuse("owner_is_bluesight", address=address)
+        raise refusal("owner_is_bluesight", address=address)
     return entry
 
 
@@ -166,7 +168,7 @@ async def async_reload_owner(
     if coordinator.ledger.entry_paused(entry.entry_id):
         # A reload would set a paused integration up again behind the ledger's
         # back, leaving a pause on record for an integration that is running.
-        raise _refuse("owner_paused", owner=entry.title)
+        raise refusal("owner_paused", owner=entry.title)
     for a in _entry_addresses(hass, coordinator, entry.entry_id):
         coordinator.ledger.record_reload(a)
     await hass.config_entries.async_reload(entry.entry_id)
@@ -189,7 +191,7 @@ async def async_pause_owner(
     _check_incident(coordinator, incident_key)
     entry = _owner(hass, coordinator, address)
     if coordinator.ledger.entry_paused(entry.entry_id):
-        raise _refuse("owner_paused", owner=entry.title)
+        raise refusal("owner_paused", owner=entry.title)
     addresses = _entry_addresses(hass, coordinator, entry.entry_id)
     coordinator.ledger.pause(entry.entry_id, addresses)
     # The storm that led here was the reason for the pause; left in the window
@@ -199,7 +201,7 @@ async def async_pause_owner(
         coordinator.storm_window.forget(a)
     if not await hass.config_entries.async_unload(entry.entry_id):
         coordinator.ledger.resume(entry.entry_id)
-        raise _refuse("pause_failed", owner=entry.title)
+        raise refusal("pause_failed", owner=entry.title)
     await coordinator.async_request_refresh()
 
 
@@ -210,7 +212,7 @@ async def async_resume_owner(
     address = normalize_address(address)
     entry = _owner(hass, coordinator, address)
     if not coordinator.ledger.entry_paused(entry.entry_id):
-        raise _refuse("owner_not_paused", owner=entry.title)
+        raise refusal("owner_not_paused", owner=entry.title)
     await hass.config_entries.async_setup(entry.entry_id)
     addresses = coordinator.ledger.resume(entry.entry_id) or []
     # Start from an empty window: whatever was booked while paused is about

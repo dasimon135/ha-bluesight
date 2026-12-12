@@ -122,6 +122,72 @@
     "proxy_saturated": {
       "title": "{proxy} is full for {percent} % of the day",
       "description": "Over the last {hours} hours, {proxy} ({source}) had no free connection slot {percent} % of the time.\n\nNothing is broken: every slot it holds is in use. But a device that can only reach this proxy will not get a connection while it is full, and it will go **unavailable** with no error and nothing in the log.\n\nIf that is a risk here, add a Bluetooth proxy near the devices it serves, or move one of them closer to another proxy. If this proxy is meant to stay full, for example dedicated to a few devices that hold permanent connections, ignore this repair.\n\nIt clears by itself once the proxy spends less than a quarter of the day full."
+    },
+    "remedy_restart_proxy": {
+      "title": "Restarting {proxy} can clear an incident",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Restart {proxy}?",
+            "description": "Restart {proxy}? It reboots in under a minute. The {devices} other devices it serves lose their connection meanwhile and reconnect on their own."
+          }
+        },
+        "abort": {
+          "incident_resolved": "That incident is already resolved: nothing was done.",
+          "proxy_unknown": "No Home Assistant device is known for proxy {source}.",
+          "no_restart_button": "{proxy} has no single restart button BlueSight can press. Add `button: - platform: restart` to its ESPHome configuration.",
+          "restart_cooldown": "BlueSight restarted {proxy} less than 10 minutes ago. Try again in {minutes} min.",
+          "owner_unknown": "No single integration owns {address}, so there is nothing safe to reload or pause.",
+          "owner_is_bluesight": "{address} belongs to BlueSight itself.",
+          "owner_paused": "{owner} is paused. Resume it first.",
+          "owner_not_paused": "{owner} is not paused.",
+          "pause_failed": "{owner} could not be unloaded, so it is still running."
+        }
+      }
+    },
+    "remedy_pause_owner": {
+      "title": "Pausing {owner} can let {device} recover",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Pause {owner}?",
+            "description": "Pause {owner}? It stops trying to reach {device} so the device can recover. {devices} devices belong to it and all of them stop until you resume it, or until Home Assistant restarts. If {device} is a Daikin thermostat, turn its Bluetooth off and on while it is paused."
+          }
+        },
+        "abort": {
+          "incident_resolved": "That incident is already resolved: nothing was done.",
+          "proxy_unknown": "No Home Assistant device is known for proxy {source}.",
+          "no_restart_button": "{proxy} has no single restart button BlueSight can press. Add `button: - platform: restart` to its ESPHome configuration.",
+          "restart_cooldown": "BlueSight restarted {proxy} less than 10 minutes ago. Try again in {minutes} min.",
+          "owner_unknown": "No single integration owns {address}, so there is nothing safe to reload or pause.",
+          "owner_is_bluesight": "{address} belongs to BlueSight itself.",
+          "owner_paused": "{owner} is paused. Resume it first.",
+          "owner_not_paused": "{owner} is not paused.",
+          "pause_failed": "{owner} could not be unloaded, so it is still running."
+        }
+      }
+    },
+    "owner_paused": {
+      "title": "{owner} is paused by BlueSight",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Resume {owner}?",
+            "description": "Resume {owner}? It loads again and reconnects its devices."
+          }
+        },
+        "abort": {
+          "incident_resolved": "That incident is already resolved: nothing was done.",
+          "proxy_unknown": "No Home Assistant device is known for proxy {source}.",
+          "no_restart_button": "{proxy} has no single restart button BlueSight can press. Add `button: - platform: restart` to its ESPHome configuration.",
+          "restart_cooldown": "BlueSight restarted {proxy} less than 10 minutes ago. Try again in {minutes} min.",
+          "owner_unknown": "No single integration owns {address}, so there is nothing safe to reload or pause.",
+          "owner_is_bluesight": "{address} belongs to BlueSight itself.",
+          "owner_paused": "{owner} is paused. Resume it first.",
+          "owner_not_paused": "{owner} is not paused.",
+          "pause_failed": "{owner} could not be unloaded, so it is still running."
+        }
+      }
     }
   },
   "entity": {

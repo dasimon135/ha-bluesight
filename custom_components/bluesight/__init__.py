@@ -41,6 +41,7 @@ from .locale import read_catalogues
 from .model import normalize_address
 from .notify import NotificationManager
 from .proxy_retirement import RetirementIssues, async_retire_proxy
+from .remedy_issues import RemedyIssues, remedy_placeholders
 from .rendering import Catalogue
 from .saturation_notice import SaturationIssues
 
@@ -121,6 +122,13 @@ async def async_setup_entry(
     # And, for a proxy that spends half the day with no free slot, a Repair
     # saying so -- not an incident: see `saturation_notice`.
     saturations = SaturationIssues(hass)
+    # And, for an incident BlueSight can clear itself, a Repair offering the
+    # fix; and for an integration it paused, one recalling the pause.
+    remedies = RemedyIssues(hass)
+
+    def _owner_title(entry_id: str) -> str:
+        owner = hass.config_entries.async_get_entry(entry_id)
+        return owner.title if owner is not None else entry_id
     # Read back by diagnostics, which must be able to say which incidents an
     # automation has been told are open.
     coordinator.incident_events = events
@@ -140,12 +148,21 @@ async def async_setup_entry(
         saturations.async_update(
             coordinator.saturation_readings(), data.proxy_display_names
         )
+        remedies.async_update(
+            data.incidents,
+            lambda incident, remedy: remedy_placeholders(
+                hass, coordinator, incident, remedy
+            ),
+            coordinator.ledger.paused_entries(),
+            _owner_title,
+        )
 
     _publish_incidents()
     entry.async_on_unload(manager.async_shutdown)
     entry.async_on_unload(events.async_shutdown)
     entry.async_on_unload(retirements.async_shutdown)
     entry.async_on_unload(saturations.async_shutdown)
+    entry.async_on_unload(remedies.async_shutdown)
     entry.async_on_unload(coordinator.async_add_listener(_publish_incidents))
 
     # Reload the entry when the user edits options so new tunables take effect.

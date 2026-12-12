@@ -24,7 +24,9 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.bluesight import proxy_actions
 from custom_components.bluesight.action_ledger import ActionLedger
+from custom_components.bluesight.incident_policy import remedy_for
 from custom_components.bluesight.model import Incident, IncidentKind
+from custom_components.bluesight.remedy_issues import remedy_placeholders
 from custom_components.bluesight.window import FailureWindow
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
@@ -49,6 +51,7 @@ class _Coordinator:
         self.data = SimpleNamespace(
             incidents=[GHOST],
             proxy_display_names={PROXY: "Atome Buanderie"},
+            device_names={DEV: "Madoka salon"},
             proxies=[SimpleNamespace(source=PROXY, allocated=[DEV, DEV2])],
         )
         self.async_request_refresh = AsyncMock()
@@ -306,3 +309,57 @@ async def test_describe_device_names_its_owner_and_says_if_paused(world) -> None
     assert proxy_actions.describe_device(
         world.hass, world.coordinator, "11:11:11:11:11:11"
     ) == {"owner": "", "paused": False, "devices": 0, "reason": "owner_unknown"}
+
+
+# --- what the remedy Repair says --------------------------------------------
+
+
+async def test_the_restart_repair_counts_the_other_devices_it_drops(world) -> None:
+    """The proxy holds DEV and DEV2; the incident is about DEV, so a restart
+    drops one other device."""
+    remedy = remedy_for(GHOST)
+    assert remedy_placeholders(world.hass, world.coordinator, GHOST, remedy) == {
+        "proxy": "Atome Buanderie", "devices": "1",
+    }
+
+
+async def test_a_stalled_proxy_repair_counts_every_device_it_serves(world) -> None:
+    stalled = Incident(IncidentKind.PROXY_STALLED, PROXY, [PROXY])
+    said = remedy_placeholders(
+        world.hass, world.coordinator, stalled, remedy_for(stalled)
+    )
+    assert said["devices"] == "2"
+
+
+async def test_no_restart_repair_without_a_restart_button(world) -> None:
+    er.async_get(world.hass).async_remove(world.restart)
+    assert remedy_placeholders(
+        world.hass, world.coordinator, GHOST, remedy_for(GHOST)
+    ) is None
+
+
+async def test_a_restart_in_its_cooldown_is_still_offered(world) -> None:
+    """Its refusal passes, and says when."""
+    world.coordinator.ledger.record_restart(PROXY)
+    assert remedy_placeholders(
+        world.hass, world.coordinator, GHOST, remedy_for(GHOST)
+    ) is not None
+
+
+async def test_the_pause_repair_names_the_device_its_owner_and_their_count(world) -> None:
+    storm = Incident(IncidentKind.STORM, DEV, [])
+    assert remedy_placeholders(
+        world.hass, world.coordinator, storm, remedy_for(storm)
+    ) == {"device": "Madoka salon", "owner": "Madoka", "devices": "2"}
+
+
+async def test_no_pause_repair_without_a_single_owner_or_once_paused(world) -> None:
+    orphan = Incident(IncidentKind.STORM, "11:11:11:11:11:11", [])
+    assert remedy_placeholders(
+        world.hass, world.coordinator, orphan, remedy_for(orphan)
+    ) is None
+    world.coordinator.ledger.pause(world.owner.entry_id, [DEV, DEV2])
+    storm = Incident(IncidentKind.STORM, DEV, [])
+    assert remedy_placeholders(
+        world.hass, world.coordinator, storm, remedy_for(storm)
+    ) is None

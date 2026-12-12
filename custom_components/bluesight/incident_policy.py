@@ -338,8 +338,16 @@ def notification_id_for_key(key: str) -> str:
     deterministic, so the id built at create time matches the one built at
     dismiss time for the same key (dismiss silently no-ops otherwise).
     """
-    slug = "".join(c if c.isalnum() else "_" for c in key)
-    return f"{DOMAIN}_{slug}"
+    return f"{DOMAIN}_{key_slug(key)}"
+
+
+def key_slug(key: str) -> str:
+    """An incident key with every non-alphanumeric character mapped to ``_``.
+
+    Shared by the notification id and the remedy Repair's issue id, so the two
+    ids of one incident are derived the same way and stay recognisably alike.
+    """
+    return "".join(c if c.isalnum() else "_" for c in key)
 
 
 @dataclass(frozen=True, slots=True)
