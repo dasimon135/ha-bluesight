@@ -15,6 +15,7 @@ from callables the caller injects, so the HA lookups behind them
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant, callback
@@ -34,6 +35,35 @@ PAUSED_PREFIX = "owner_paused_"
 #: Placeholders for one incident's Repair, or None when the action could not
 #: run at all and no Repair should be offered.
 Placeholders = Callable[[Incident, Remedy], dict[str, str] | None]
+
+
+@dataclass(frozen=True, slots=True)
+class RemedyOffer:
+    """A Repair offered for one incident: the action and what it says."""
+
+    remedy: Remedy
+    placeholders: dict[str, str]
+
+
+def remedy_offers(
+    incidents: list[Incident], placeholders: Placeholders
+) -> dict[str, RemedyOffer]:
+    """The incidents a Repair is offered for, by incident key.
+
+    The one check both the Repairs and the notification's pointer to them go
+    through, computed once per snapshot and handed to each, so a notification
+    never points to a Repair that was not raised. Deduplicated as the
+    notifications are, so one fault is one Repair.
+    """
+    offers: dict[str, RemedyOffer] = {}
+    for incident in dedupe_incidents(incidents):
+        remedy = remedy_for(incident)
+        if remedy is None:
+            continue
+        said = placeholders(incident, remedy)
+        if said is not None:
+            offers[incident.key] = RemedyOffer(remedy, said)
+    return offers
 
 
 def remedy_placeholders(
@@ -91,26 +121,20 @@ class RemedyIssues:
     @callback
     def async_update(
         self,
-        incidents: list[Incident],
-        placeholders: Placeholders,
+        offers: dict[str, RemedyOffer],
         paused: dict[str, list[str]],
         owner_title: Callable[[str], str],
     ) -> None:
         """Reconcile both kinds of issue against the latest snapshot.
 
-        ``paused`` is :meth:`.ActionLedger.paused_entries`; ``owner_title``
-        names a config entry by its id.
+        ``offers`` is :func:`remedy_offers`; ``paused`` is
+        :meth:`.ActionLedger.paused_entries`; ``owner_title`` names a config
+        entry by its id.
         """
         wanted: dict[str, dict] = {}
-        # Deduplicated as the notifications are, so one fault is one Repair.
-        for incident in dedupe_incidents(incidents):
-            remedy = remedy_for(incident)
-            if remedy is None:
-                continue
-            said = placeholders(incident, remedy)
-            if said is None:
-                continue
-            wanted[f"{REMEDY_PREFIX}{key_slug(incident.key)}"] = {
+        for key, offer in offers.items():
+            remedy, said = offer.remedy, offer.placeholders
+            wanted[f"{REMEDY_PREFIX}{key_slug(key)}"] = {
                 "translation_key": f"remedy_{remedy.action}",
                 "translation_placeholders": said,
                 # Handed to the fix flow: what to do, to what, and for which
@@ -119,7 +143,7 @@ class RemedyIssues:
                 "data": {
                     "action": remedy.action,
                     "target": remedy.target,
-                    "incident_key": incident.key,
+                    "incident_key": key,
                     **said,
                 },
             }

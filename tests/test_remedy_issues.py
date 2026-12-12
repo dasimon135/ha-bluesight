@@ -9,7 +9,7 @@ from __future__ import annotations
 from custom_components.bluesight import remedy_issues as module
 from custom_components.bluesight.incident_policy import key_slug
 from custom_components.bluesight.model import Incident, IncidentKind
-from custom_components.bluesight.remedy_issues import RemedyIssues
+from custom_components.bluesight.remedy_issues import RemedyIssues, remedy_offers
 
 DEV = "AA:BB:CC:DD:EE:01"
 PROXY = "D0:CF:13:0F:05:5A"
@@ -44,7 +44,22 @@ def _says(incident, remedy):
 
 
 def _update(issues, incidents, placeholders=_says, paused=None):
-    issues.async_update(incidents, placeholders, paused or {}, lambda e: f"Title {e}")
+    issues.async_update(
+        remedy_offers(incidents, placeholders), paused or {}, lambda e: f"Title {e}"
+    )
+
+
+def test_the_offers_are_the_incidents_a_repair_can_be_raised_for():
+    """The one check the Repairs and the notification hint share."""
+    bond = Incident(IncidentKind.BOND_LOST, DEV, [PROXY])
+    other = Incident(IncidentKind.GHOST_SLOT, "AA:BB:CC:DD:EE:09", [OTHER])
+    offers = remedy_offers(
+        [GHOST, bond, other],
+        lambda i, r: None if r.target == OTHER else {"proxy": "P", "devices": "0"},
+    )
+    assert list(offers) == [GHOST.key]
+    assert offers[GHOST.key].remedy.action == "restart_proxy"
+    assert offers[GHOST.key].placeholders == {"proxy": "P", "devices": "0"}
 
 
 def test_an_incident_with_a_remedy_gets_a_fixable_issue(monkeypatch):

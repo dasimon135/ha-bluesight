@@ -45,7 +45,7 @@ from .locale import read_catalogues
 from .model import normalize_address
 from .notify import NotificationManager
 from .proxy_retirement import RetirementIssues, async_retire_proxy
-from .remedy_issues import RemedyIssues, remedy_placeholders
+from .remedy_issues import RemedyIssues, remedy_offers, remedy_placeholders
 from .rendering import Catalogue
 from .saturation_notice import SaturationIssues
 
@@ -141,7 +141,14 @@ async def async_setup_entry(
     @callback
     def _publish_incidents() -> None:
         data = coordinator.data
-        manager.async_update(data.incidents)
+        # Once, for both the Repairs and the notifications that point to them.
+        offers = remedy_offers(
+            data.incidents,
+            lambda incident, remedy: remedy_placeholders(
+                hass, coordinator, incident, remedy
+            ),
+        )
+        manager.async_update(data.incidents, offers.keys())
         events.async_update(
             data.incidents, data.device_names, data.proxy_display_names
         )
@@ -154,12 +161,7 @@ async def async_setup_entry(
             coordinator.saturation_readings(), data.proxy_display_names
         )
         remedies.async_update(
-            data.incidents,
-            lambda incident, remedy: remedy_placeholders(
-                hass, coordinator, incident, remedy
-            ),
-            coordinator.ledger.paused_entries(),
-            _owner_title,
+            offers, coordinator.ledger.paused_entries(), _owner_title
         )
 
     _publish_incidents()

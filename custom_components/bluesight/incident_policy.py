@@ -271,7 +271,7 @@ _UNKNOWN_COUNT = 0
 
 
 def notification_content(
-    incident: Incident, catalogue: Catalogue
+    incident: Incident, catalogue: Catalogue, repair_offered: bool = False
 ) -> tuple[str, str]:
     """Build an actionable ``(title, message)`` pair for one incident.
 
@@ -298,6 +298,12 @@ def notification_content(
     without its catalogue strings — degrades to the generic ``notify.unknown.*``
     wording rather than raising: this runs inside the coordinator's update
     callback, where an exception would take the snapshot down.
+
+    ``repair_offered`` appends one line pointing to Settings > Repairs. The
+    caller decides it from :func:`.remedy_issues.remedy_offers`, the same call
+    that raises the Repair, and not from :func:`remedy_for` alone: a proxy with
+    no restart button has a remedy and no Repair, and the line must never
+    point to one that is not there.
     """
     params: dict[str, str] = {"address": incident.address}
     name = _NOTIFY_VARIANTS.get(incident.detail_key, "") or str(
@@ -327,6 +333,8 @@ def notification_content(
     message = render(
         f"notify.{name}.message", params, catalogue, count=count
     )
+    if repair_offered:
+        message += "\n\n" + render("notify.remedy_hint", {}, catalogue)
     return title, message
 
 
