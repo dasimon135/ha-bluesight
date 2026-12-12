@@ -16,7 +16,7 @@ pytest.importorskip("pytest_homeassistant_custom_component.plugins")
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.bluesight import _async_register_services
+from custom_components.bluesight import _async_register_services, _shared_ledger
 from custom_components.bluesight.const import DOMAIN
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import Context, HomeAssistant
@@ -83,3 +83,41 @@ async def test_registering_twice_is_harmless(hass: HomeAssistant, coordinator) -
     _async_register_services(hass)
     for action in (*CALLS, "forget_proxy"):
         assert hass.services.has_service(DOMAIN, action)
+
+
+# --- the ledger outlives the entry, until the entry is deleted --------------
+
+
+async def test_the_ledger_outlives_an_entry_reload(hass: HomeAssistant) -> None:
+    """A reload builds a new coordinator; it must find the same pauses."""
+    assert _shared_ledger(hass) is _shared_ledger(hass)
+
+
+async def test_deleting_bluesight_resumes_every_paused_integration(
+    hass: HomeAssistant, enable_custom_integrations
+) -> None:
+    """Through Home Assistant's own removal, so the hook is proven called and
+    not only callable."""
+    ours = MockConfigEntry(domain=DOMAIN)
+    ours.add_to_hass(hass)
+    paused = MockConfigEntry(domain="fake_owner", title="Madoka")
+    paused.add_to_hass(hass)
+    _shared_ledger(hass).pause(paused.entry_id, [ADDR])
+    with patch.object(
+        hass.config_entries, "async_setup", AsyncMock(return_value=True)
+    ) as setup:
+        await hass.config_entries.async_remove(ours.entry_id)
+    setup.assert_awaited_once_with(paused.entry_id)
+    assert DOMAIN not in hass.data
+
+
+async def test_without_a_pause_deleting_bluesight_sets_nothing_up(
+    hass: HomeAssistant, enable_custom_integrations
+) -> None:
+    ours = MockConfigEntry(domain=DOMAIN)
+    ours.add_to_hass(hass)
+    with patch.object(
+        hass.config_entries, "async_setup", AsyncMock(return_value=True)
+    ) as setup:
+        await hass.config_entries.async_remove(ours.entry_id)
+    setup.assert_not_awaited()

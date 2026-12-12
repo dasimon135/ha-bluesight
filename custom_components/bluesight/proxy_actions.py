@@ -25,12 +25,13 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
+from .action_ledger import ActionLedger
 from .const import DOMAIN
 from .device_index import owner_entry, restart_button
 from .model import normalize_address
@@ -213,13 +214,38 @@ async def async_resume_owner(
     entry = _owner(hass, coordinator, address)
     if not coordinator.ledger.entry_paused(entry.entry_id):
         raise refusal("owner_not_paused", owner=entry.title)
-    await hass.config_entries.async_setup(entry.entry_id)
-    addresses = coordinator.ledger.resume(entry.entry_id) or []
+    addresses = await _async_end_pause(hass, coordinator.ledger, entry.entry_id)
     # Start from an empty window: whatever was booked while paused is about
     # the pause, not about the device.
     for a in addresses:
         coordinator.storm_window.forget(a)
     await coordinator.async_request_refresh()
+
+
+async def _async_end_pause(
+    hass: HomeAssistant, ledger: ActionLedger, entry_id: str
+) -> list[str]:
+    """Set a paused entry up again and forget the pause; its addresses.
+
+    Set up only if it is still unloaded. Someone may have reloaded it from its
+    own page meanwhile, and setting up a loaded entry raises: the pause is then
+    over already and only needs forgetting. An entry deleted meanwhile has
+    nothing left to set up either.
+    """
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry is not None and entry.state is ConfigEntryState.NOT_LOADED:
+        await hass.config_entries.async_setup(entry_id)
+    return ledger.resume(entry_id) or []
+
+
+async def async_resume_all(hass: HomeAssistant, ledger: ActionLedger) -> None:
+    """End every pause BlueSight applied. For BlueSight's own removal.
+
+    With BlueSight gone nothing would recall a pause or offer to end it, and
+    the paused integrations would stay down until Home Assistant restarts.
+    """
+    for entry_id in sorted(ledger.paused_entries()):
+        await _async_end_pause(hass, ledger, entry_id)
 
 
 def describe_proxy(

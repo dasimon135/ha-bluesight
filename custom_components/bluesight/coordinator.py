@@ -164,6 +164,7 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         idle_threshold_s: float = DEFAULT_IDLE_SLOT_THRESHOLD_S,
         bond_threshold: int = DEFAULT_BOND_THRESHOLD,
         catalogue: Catalogue | None = None,
+        ledger: ActionLedger | None = None,
     ) -> None:
         super().__init__(
             hass,
@@ -219,8 +220,9 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         self._release_tracker = ReleaseTracker()
         # What BlueSight itself did, so a restart or a pause it asked for is
         # not read back as a reboot storm, an offline proxy or a pairing storm.
-        # See `action_ledger`.
-        self.ledger = ActionLedger(time.monotonic)
+        # See `action_ledger`. Handed in by setup, which keeps it outside the
+        # entry so it outlives a reload; see `_shared_ledger`.
+        self.ledger = ledger if ledger is not None else ActionLedger(time.monotonic)
         # ESPHome proxy telemetry (v1.5). The deltas object is what makes the
         # firmware's monotonic SMP counters usable: it holds one baseline per
         # proxy across snapshots, so a counter that restarts reads as a reboot

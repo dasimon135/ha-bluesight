@@ -28,6 +28,7 @@ from custom_components.bluesight.incident_policy import remedy_for
 from custom_components.bluesight.model import Incident, IncidentKind
 from custom_components.bluesight.remedy_issues import remedy_placeholders
 from custom_components.bluesight.window import FailureWindow
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
@@ -363,3 +364,33 @@ async def test_no_pause_repair_without_a_single_owner_or_once_paused(world) -> N
     assert remedy_placeholders(
         world.hass, world.coordinator, storm, remedy_for(storm)
     ) is None
+
+
+async def test_resuming_an_owner_reloaded_meanwhile_only_forgets_the_pause(world) -> None:
+    """Reloaded from its own page while paused: it is running again, and
+    setting up a loaded entry raises."""
+    world.coordinator.ledger.pause(world.owner.entry_id, [DEV, DEV2])
+    world.owner.mock_state(world.hass, ConfigEntryState.LOADED)
+    with patch.object(
+        world.hass.config_entries, "async_setup", AsyncMock(return_value=True)
+    ) as setup:
+        await proxy_actions.async_resume_owner(world.hass, world.coordinator, DEV)
+    setup.assert_not_awaited()
+    assert not world.coordinator.ledger.entry_paused(world.owner.entry_id)
+
+
+async def test_resume_all_ends_every_pause(world) -> None:
+    other = MockConfigEntry(domain="fake_owner", title="Other")
+    other.add_to_hass(world.hass)
+    ledger = world.coordinator.ledger
+    ledger.pause(world.owner.entry_id, [DEV, DEV2])
+    ledger.pause(other.entry_id, ["CC:CC:CC:CC:CC:CC"])
+    ledger.pause("deleted_meanwhile", ["DD:DD:DD:DD:DD:DD"])
+    with patch.object(
+        world.hass.config_entries, "async_setup", AsyncMock(return_value=True)
+    ) as setup:
+        await proxy_actions.async_resume_all(world.hass, ledger)
+    assert sorted(c.args[0] for c in setup.await_args_list) == sorted(
+        [world.owner.entry_id, other.entry_id]
+    )
+    assert ledger.paused_entries() == {}

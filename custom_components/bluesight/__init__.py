@@ -9,6 +9,8 @@ hangs everything else off it: the notifications, the card, the two platforms.
 """
 from __future__ import annotations
 
+import time
+
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
@@ -20,11 +22,13 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.loader import async_get_integration
 
 from . import proxy_actions
+from .action_ledger import ActionLedger
 from .api import async_register_commands
 from .const import (
     ATTR_ADDRESS,
     ATTR_INCIDENT_KEY,
     ATTR_SOURCE,
+    DATA_LEDGER,
     DOMAIN,
     OPTION_DEFAULTS,
     SERVICE_FORGET_PROXY,
@@ -87,6 +91,7 @@ async def async_setup_entry(
         config_entry=entry,
         **{name: opts[name] for name in OPTION_DEFAULTS},
         catalogue=catalogue,
+        ledger=_shared_ledger(hass),
     )
     # "Seen online once, remembered for good" has to outlive the process: the
     # proxies this integration has a device for are the ones it has seen.
@@ -172,6 +177,36 @@ async def async_setup_entry(
     await _async_setup_card(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
+
+
+def _shared_ledger(hass: HomeAssistant) -> ActionLedger:
+    """The one ledger of what BlueSight did, kept outside the config entry.
+
+    An options edit reloads the entry and builds a new coordinator. Had the
+    ledger gone with the old one, an integration paused at that moment would
+    stay unloaded with nothing left to recall the pause or end it. Memory only
+    all the same: a Home Assistant restart loads every entry again, which ends
+    every pause, so an empty ledger is then the right one.
+    """
+    data = hass.data.setdefault(DOMAIN, {})
+    if DATA_LEDGER not in data:
+        data[DATA_LEDGER] = ActionLedger(time.monotonic)
+    return data[DATA_LEDGER]
+
+
+async def async_remove_entry(
+    hass: HomeAssistant, entry: BlueSightConfigEntry
+) -> None:
+    """BlueSight is being deleted: end every pause it applied.
+
+    Only on removal. A reload or a disable keeps the ledger, and the pauses
+    with it, for the entry to find again when it is set up.
+    """
+    ledger = hass.data.get(DOMAIN, {}).pop(DATA_LEDGER, None)
+    if ledger is not None:
+        await proxy_actions.async_resume_all(hass, ledger)
+    if not hass.data.get(DOMAIN):
+        hass.data.pop(DOMAIN, None)
 
 
 async def _async_setup_card(

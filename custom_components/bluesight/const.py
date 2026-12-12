@@ -105,3 +105,5 @@ SERVICE_PAUSE_OWNER = "pause_owner"
 SERVICE_RESUME_OWNER = "resume_owner"
 ATTR_ADDRESS = "address"
 ATTR_INCIDENT_KEY = "incident_key"
+#: Key of the :class:`.action_ledger.ActionLedger` in ``hass.data[DOMAIN]``.
+DATA_LEDGER = "ledger"
