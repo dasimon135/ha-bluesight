@@ -53,6 +53,12 @@ def _walk(node):
             yield from _walk(value)
 
 
+def _notify(automation) -> dict:
+    """The phone notification, wherever it sits in the actions."""
+    (notify,) = [n for n in _walk(automation["actions"]) if n.get("domain") == "mobile_app"]
+    return notify
+
+
 def test_it_listens_to_new_incidents_only(automation) -> None:
     """`initial: false`: an incident already open when Home Assistant starts
     is not a new one, and would otherwise reach the phone on every restart."""
@@ -106,7 +112,36 @@ def test_the_notification_uses_only_what_the_companion_app_accepts(automation) -
     read in Home Assistant 2026.7). That module cannot be imported here: it
     pulls in `camera`, whose `turbojpeg` the test requirements do not carry.
     `data` is a complex template, so the button list may be one."""
-    notify = automation["actions"][0]
+    notify = _notify(automation)
     assert (notify["domain"], notify["type"]) == ("mobile_app", "notify")
     assert set(notify) <= {"domain", "type", "device_id", "message", "title", "data"}
     assert notify["device_id"] == "phone"
+
+
+# --- the hold-off -------------------------------------------------------------
+#
+# A ghost slot can open and close within seconds (a mesh link on real hardware
+# did it several times an hour). A phone button for an incident already gone
+# teaches people to ignore the button, so the blueprint waits first.
+
+
+def test_the_hold_off_defaults_to_two_minutes_and_can_be_turned_off(blueprint) -> None:
+    hold = blueprint.inputs["hold_off"]
+    assert hold["default"] == 120
+    assert hold["selector"]["number"]["min"] == 0
+
+
+def test_an_incident_resolved_within_the_hold_off_sends_nothing(automation) -> None:
+    """Before the notification, wait for this very incident to resolve; if it
+    does, stop. The wait is keyed on the incident, so another incident
+    resolving does not cancel this one."""
+    assert automation["variables"]["incident_key"] == "{{ trigger.event.data.key }}"
+    hold_off = automation["actions"][0]
+    (wait,) = [n for n in _walk(hold_off) if "wait_for_trigger" in n]
+    (trigger,) = wait["wait_for_trigger"]
+    assert trigger["event_type"] == "bluesight_incident"
+    assert trigger["event_data"] == {"action": "resolved", "key": "{{ incident_key }}"}
+    assert wait["continue_on_timeout"] is True
+    assert any("stop" in n for n in _walk(hold_off))
+    # And the notification comes after it, never before.
+    assert _notify(automation) not in list(_walk(hold_off))

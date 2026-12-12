@@ -413,7 +413,11 @@ rather than guessed at, and gets no Repair.
 [`incident_actionable.yaml`](blueprints/automation/bluesight/incident_actionable.yaml)
 sends new incidents to a phone running the Companion app, with a *Restart
 proxy* button when that is the fix. A pause is never one tap from a phone: its
-button opens Settings > Repairs instead, where what it stops is listed.
+button opens Settings > Repairs instead, where what it stops is listed. An
+incident is sent only once it has stayed open for the *Hold-off* (2 minutes by
+default, 0 to send at once): a slot can look stuck for a few seconds and clear
+by itself, and a button for an incident already gone only teaches you to
+ignore the button.
 
 [![Import the blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fdasimon135%2Fha-bluesight%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fbluesight%2Fincident_actionable.yaml)
 

@@ -18,7 +18,8 @@ blueprint:
     phone in one tap.
 
 
-    Incidents already open when Home Assistant starts are not sent again.
+    Incidents already open when Home Assistant starts are not sent again, and an
+    incident that resolves within the hold-off is not sent at all.
   domain: automation
   source_url: https://github.com/dasimon135/ha-bluesight/blob/main/blueprints/automation/bluesight/incident_actionable.yaml
   homeassistant:
@@ -58,6 +59,21 @@ blueprint:
               value: proxy_offline
             - label: Proxy reboot storm
               value: proxy_reboot_storm
+    hold_off:
+      name: Hold-off
+      description: >-
+        How long an incident must stay open before it is sent. A slot can look
+        stuck for a few seconds and clear by itself; a button for an incident
+        that is already gone only teaches you to ignore the button. 0 sends at
+        once.
+      default: 120
+      selector:
+        number:
+          min: 0
+          max: 900
+          step: 10
+          unit_of_measurement: s
+          mode: box
 
 # Several incidents can open together, and each waits up to an hour for its
 # own button.
@@ -73,6 +89,8 @@ triggers:
 
 variables:
   kinds: !input kinds
+  hold_off: !input hold_off
+  incident_key: "{{ trigger.event.data.key }}"
   remedy: "{{ trigger.event.data.remedy }}"
   # One id per incident, so a tap answers only the notification it is on.
   action_id: "BLUESIGHT_{{ trigger.event.data.key | regex_replace('[^A-Za-z0-9]', '_') }}"
@@ -90,6 +108,25 @@ conditions:
     value_template: "{{ trigger.event.data.kind in kinds }}"
 
 actions:
+  # Wait for this very incident to resolve before sending anything. Keyed on
+  # the incident, so another one resolving meanwhile changes nothing.
+  - if:
+      - condition: template
+        value_template: "{{ hold_off | int(0) > 0 }}"
+    then:
+      - wait_for_trigger:
+          - trigger: event
+            event_type: bluesight_incident
+            event_data:
+              action: resolved
+              key: "{{ incident_key }}"
+        timeout: "{{ hold_off | int(0) }}"
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: "{{ wait.trigger is not none }}"
+        then:
+          - stop: Resolved within the hold-off, nothing to send.
   - domain: mobile_app
     type: notify
     device_id: !input notify_device
