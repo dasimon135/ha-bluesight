@@ -96,3 +96,12 @@ CONNECTION_HISTORY_WINDOW_S = 86400.0
 
 SERVICE_FORGET_PROXY = "forget_proxy"
 ATTR_SOURCE = "source"
+
+#: The actions BlueSight can take on request. Also the values of an event's
+#: ``remedy`` field, so an automation can call ``bluesight.<remedy>`` directly.
+SERVICE_RESTART_PROXY = "restart_proxy"
+SERVICE_RELOAD_OWNER = "reload_owner"
+SERVICE_PAUSE_OWNER = "pause_owner"
+SERVICE_RESUME_OWNER = "resume_owner"
+ATTR_ADDRESS = "address"
+ATTR_INCIDENT_KEY = "incident_key"

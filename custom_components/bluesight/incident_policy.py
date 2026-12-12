@@ -10,8 +10,9 @@ language. The thin HA glue in :mod:`.notify` only calls into these.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
-from .const import DOMAIN
+from .const import DOMAIN, SERVICE_PAUSE_OWNER, SERVICE_RESTART_PROXY
 from .model import Incident, IncidentKind, ProxyHealth, normalize_address
 from .rendering import Catalogue, plural_count, render
 
@@ -331,3 +332,44 @@ def notification_id_for_key(key: str) -> str:
     """
     slug = "".join(c if c.isalnum() else "_" for c in key)
     return f"{DOMAIN}_{slug}"
+
+
+@dataclass(frozen=True, slots=True)
+class Remedy:
+    """An action that clears an incident, and what it acts on.
+
+    ``target`` is a proxy source for ``restart_proxy`` and a device address for
+    ``pause_owner``, normalized either way.
+    """
+
+    action: str
+    target: str
+
+
+def remedy_for(incident: Incident) -> Remedy | None:
+    """The one action BlueSight offers for ``incident``, or None.
+
+    Every surface asks this and none decides on its own. The mapping, and why:
+
+    * ``GHOST_SLOT``, ``DEADLOCK``: the slot is stuck on a proxy and a restart
+      is the only public way to free it. A deadlock names two proxies; the
+      first in sorted order is restarted, so two surfaces offer the same one.
+    * ``PROXY_STALLED``: the proxy itself has stopped hearing anything.
+    * ``STORM``: pause the owner. Never reload it: a reload starts new pairing
+      attempts and keeps a thermostat that is refusing them blocked.
+    * ``BOND_LOST``: the cure is a re-pair through one proxy, which only the
+      owning integration can run. Nothing to press.
+    * ``PROXY_OFFLINE``: the proxy cannot hear a restart.
+    * ``PROXY_REBOOT_STORM``: restarts are the symptom.
+    """
+    kind = incident.kind
+    if kind in (IncidentKind.GHOST_SLOT, IncidentKind.DEADLOCK):
+        if not incident.sources:
+            return None
+        source = sorted(normalize_address(s) for s in incident.sources)[0]
+        return Remedy(SERVICE_RESTART_PROXY, source)
+    if kind is IncidentKind.PROXY_STALLED:
+        return Remedy(SERVICE_RESTART_PROXY, normalize_address(incident.address))
+    if kind is IncidentKind.STORM:
+        return Remedy(SERVICE_PAUSE_OWNER, normalize_address(incident.address))
+    return None
