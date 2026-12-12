@@ -147,6 +147,18 @@ def test_the_catalogue_fetch_is_cache_busted(card_source):
     assert "?v=${CARD_VERSION}" in url
 
 
+def test_the_catalogue_is_revalidated_on_every_load(card_source):
+    """The version in its URL does not move when a deploy changes a catalogue
+    without a release, and the served file carries 31 days of max-age: the
+    card then kept an old catalogue and fell back to English for every new
+    key. A `no-cache` fetch asks the server each time, a 304 when unchanged.
+    """
+    assert re.search(
+        r'fetch\(localeUrl\(language\),\s*\{\s*cache:\s*"no-cache"\s*\}\)',
+        card_source,
+    ), "the catalogue fetch no longer revalidates"
+
+
 def test_the_card_version_matches_the_manifest(card_source):
     """The card's version constant is the integration's, or it is a lie.
 

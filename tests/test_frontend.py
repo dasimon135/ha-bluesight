@@ -275,3 +275,29 @@ async def test_the_resource_mode_decides_not_the_dashboard_mode() -> None:
     await _reg(hass).async_register_resource()
     assert lovelace.resources.created == [{"res_type": "module", "url": EXPECTED_URL}]
 
+
+
+# --- the card's URL moves with its content -----------------------------------
+
+
+def test_the_cache_key_is_a_digest_of_the_card_file(tmp_path) -> None:
+    """A version string stays put across a deploy that changes the card, and
+    the served file carries 31 days of max-age: a browser that loaded the card
+    once kept running it. A digest is a URL no browser can already hold."""
+    import hashlib
+
+    from custom_components.bluesight.frontend import card_fingerprint
+
+    card = tmp_path / CARD_FILENAME
+    card.write_text("one", encoding="utf-8")
+    first = card_fingerprint(card)
+    assert first == hashlib.sha256(b"one").hexdigest()[:12]
+    card.write_text("two", encoding="utf-8")
+    assert card_fingerprint(card) != first
+
+
+def test_the_shipped_card_is_fingerprinted_by_default() -> None:
+    from custom_components.bluesight.frontend import CARD_DIR, card_fingerprint
+
+    assert card_fingerprint() == card_fingerprint(CARD_DIR / CARD_FILENAME)
+    assert len(card_fingerprint()) == 12

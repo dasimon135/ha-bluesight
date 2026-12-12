@@ -496,9 +496,10 @@ with *Advanced Mode* enabled in your user profile).
 Otherwise the browser cached a failed load — hard-refresh with
 Ctrl/Cmd+Shift+R.
 
-**The card renders but an old version of it.** The served URL carries the
-integration version as a cache-buster, so an update normally busts it by
-itself; hard-refresh if it does not. If you still have a hand-registered
+**The card renders but an old version of it.** The served URL carries a
+digest of the card file as a cache-buster, so any change to the card is a new
+URL and busts it by itself, and its catalogues are revalidated on every load.
+Reload the dashboard once after an update so it picks up the new URL. If you still have a hand-registered
 `/local/bluesight-card.js` from 0.3.x pointing at a stale copy, delete that
 resource — the integration serves its own.
 

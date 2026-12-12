@@ -19,7 +19,6 @@ from homeassistant.core import CoreState, Event, HomeAssistant, ServiceCall, cal
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.service import async_register_admin_service
-from homeassistant.loader import async_get_integration
 
 from . import proxy_actions
 from .action_ledger import ActionLedger
@@ -40,7 +39,7 @@ from .const import (
 from .coordinator import BlueSightCoordinator
 from .device_index import looks_like_mac, own_proxy_records
 from .events import IncidentEvents
-from .frontend import JSModuleRegistration
+from .frontend import JSModuleRegistration, card_fingerprint
 from .locale import read_catalogues
 from .model import normalize_address
 from .notify import NotificationManager
@@ -231,10 +230,11 @@ async def _async_setup_card(
     for that to serve the file too would leave the dashboard rendering
     "Custom element doesn't exist" in the meantime.
     """
-    # The version comes from the loaded integration rather than a constant, so
-    # the cache-busting URL cannot drift from manifest.json.
-    integration = await async_get_integration(hass, DOMAIN)
-    registration = JSModuleRegistration(hass, str(integration.version))
+    # The cache key is a digest of the card file, not the version: the file is
+    # served with 31 days of max-age, and a deploy that changed the card under
+    # an unchanged version kept browsers on the old one. See `card_fingerprint`.
+    fingerprint = await hass.async_add_executor_job(card_fingerprint)
+    registration = JSModuleRegistration(hass, fingerprint)
     await registration.async_register_path()
 
     if hass.state is CoreState.running:

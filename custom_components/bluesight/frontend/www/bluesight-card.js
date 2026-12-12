@@ -305,7 +305,12 @@ function loadCatalogue(language, onReady) {
   }
   let request = CATALOGUE_REQUESTS.get(language);
   if (!request) {
-    request = fetch(localeUrl(language))
+    // `no-cache`: revalidated on every load, a 304 when unchanged. The
+    // version in the URL does not move when a deploy changes a catalogue
+    // between releases, and the directory is served with 31 days of max-age,
+    // so without this the card kept an old catalogue and fell back to English
+    // for every key it lacked.
+    request = fetch(localeUrl(language), { cache: "no-cache" })
       .then((response) => (response.ok ? response.json() : {}))
       .catch(() => ({}))
       .then((data) => {
