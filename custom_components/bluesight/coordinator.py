@@ -26,6 +26,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from . import adapter
+from .action_ledger import ActionLedger
 from .adapter import (
     ScannerAdapter,
     SlotAdapter,
@@ -216,6 +217,10 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         # window; see :mod:`.storm_signal` for why a release, not an
         # availability flap, is the observable signal.
         self._release_tracker = ReleaseTracker()
+        # What BlueSight itself did, so a restart or a pause it asked for is
+        # not read back as a reboot storm, an offline proxy or a pairing storm.
+        # See `action_ledger`.
+        self.ledger = ActionLedger(time.monotonic)
         # ESPHome proxy telemetry (v1.5). The deltas object is what makes the
         # firmware's monotonic SMP counters usable: it holds one baseline per
         # proxy across snapshots, so a counter that restarts reads as a reboot
@@ -508,8 +513,19 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         if self._stopped or self.hass.is_stopping:
             return
         self.hass.loop.call_soon_threadsafe(
-            self._reboot_window.record, normalize_address(source)
+            self._book_reboot, normalize_address(source)
         )
+
+    @callback
+    def _book_reboot(self, source: str) -> None:
+        """On the loop: book a reboot unless BlueSight asked for it.
+
+        Decided here and not in `_record_reboot`, which may run off the loop
+        while the ledger is only ever read and written on it.
+        """
+        if self.ledger.reboot_expected(source):
+            return
+        self._reboot_window.record(source)
 
     @callback
     def _handle_push(self) -> None:
@@ -676,6 +692,11 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         # normalize to internally.
         allocated = [a for p in proxies for a in p.allocated]
         availability = {normalize_address(a): alive(a) for a in allocated}
+        # Devices BlueSight has just reloaded or paused read unavailable by its
+        # own doing; judged as alive so no ghost is raised against them.
+        quiet = self.ledger.quiet_addresses()
+        for address in quiet & availability.keys():
+            availability[address] = True
 
         # Proxy telemetry, read off each proxy's own Home Assistant device.
         # Sources come from the health snapshot first (every registered
@@ -710,6 +731,8 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
             a for p in proxies if p.source in measuring for a in p.allocated
         ]
         for address in self._release_tracker.update(allocated, alive, measured):
+            if address in quiet:
+                continue
             self._window.record(address)
 
         return build_triage_data(
@@ -717,7 +740,10 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
             availability,
             self._window,
             proxies_health=health + dropped_off,
-            known_sources=set(self._last_online),
+            # A proxy BlueSight is restarting is missing by its own request.
+            known_sources={
+                s for s in self._last_online if not self.ledger.reboot_expected(s)
+            },
             reboot_window=self._reboot_window,
             stalled_threshold_s=self._stalled_threshold_s,
             offline_for=offline_for,
