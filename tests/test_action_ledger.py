@@ -61,3 +61,14 @@ def test_a_paused_entry_quiets_all_its_addresses_until_resumed():
 
 def test_resuming_an_entry_that_is_not_paused_returns_none():
     assert ActionLedger(Clock()).resume("nope") is None
+
+
+def test_the_cooldown_says_how_long_is_left():
+    clock = Clock()
+    ledger = ActionLedger(clock)
+    assert ledger.restart_cooldown_left(P) is None
+    ledger.record_restart(P)
+    clock.now += 60
+    assert ledger.restart_cooldown_left(P) == RESTART_COOLDOWN_S - 60
+    clock.now += RESTART_COOLDOWN_S
+    assert ledger.restart_cooldown_left(P) is None

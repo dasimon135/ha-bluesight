@@ -51,6 +51,17 @@ class ActionLedger:
             return None
         return at
 
+    def restart_cooldown_left(self, source: str) -> float | None:
+        """Seconds until BlueSight may restart ``source`` again, or None.
+
+        On the ledger because the ledger holds the clock the cooldown runs on;
+        the refusal message tells the user how long to wait.
+        """
+        at = self.restart_blocked_since(source)
+        if at is None:
+            return None
+        return RESTART_COOLDOWN_S - (self._clock() - at)
+
     def reboot_expected(self, source: str) -> bool:
         at = self._restarts.get(normalize_address(source))
         return at is not None and self._clock() - at <= EXPECTED_REBOOT_S
