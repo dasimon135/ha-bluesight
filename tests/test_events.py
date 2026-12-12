@@ -53,7 +53,22 @@ def test_the_payload_carries_the_fields_already_apart():
         # False unless the incident was already open when BlueSight started
         # looking; see the tests at the end of this module.
         "initial": False,
+        "remedy": "restart_proxy",
+        "remedy_target": PROXY,
     }
+
+
+def test_a_storm_offers_the_pause_of_its_owner():
+    payload = event_payload("opened", _storm(), {}, {})
+    assert (payload["remedy"], payload["remedy_target"]) == ("pause_owner", ADDR)
+
+
+def test_an_incident_with_no_remedy_says_so_with_empty_strings():
+    """Empty, not absent: a field that comes and goes is a second shape for
+    every template to handle."""
+    inc = Incident(IncidentKind.PROXY_OFFLINE, PROXY, [PROXY])
+    payload = event_payload("opened", inc, {}, {})
+    assert (payload["remedy"], payload["remedy_target"]) == ("", "")
 
 
 def test_an_unnamed_device_and_proxy_fall_back_as_the_sensor_does():

@@ -156,7 +156,13 @@ def event_payload(
     Without this an automation notifying on ``opened`` would notify again each
     time for a fault that never stopped, and nothing from the outside tells the
     two apart.
+
+    ``remedy`` and ``remedy_target`` name the action BlueSight would offer for
+    this incident and what it acts on (see :func:`remedy_for`), so a phone
+    automation can offer the same button the Repair does without deciding
+    anything itself. Both are ``""`` when there is nothing safe to offer.
     """
+    remedy = remedy_for(incident)
     return {
         "action": action,
         "kind": incident.kind.value,
@@ -168,6 +174,8 @@ def event_payload(
         "evidence": incident.evidence,
         "key": incident.key,
         "initial": initial,
+        "remedy": remedy.action if remedy else "",
+        "remedy_target": remedy.target if remedy else "",
     }
 
 
