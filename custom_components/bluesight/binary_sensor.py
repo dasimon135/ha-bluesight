@@ -120,6 +120,10 @@ class IncidentBinarySensor(
                 }
                 for incident in incidents
             ],
+            # What BlueSight has paused. A paused device holds no slot and so
+            # has no tile on the card; this is where the card finds it to
+            # offer Resume. Always present, empty when nothing is paused.
+            "paused": self.coordinator.paused_owners(),
         }
 
 

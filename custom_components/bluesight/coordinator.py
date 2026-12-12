@@ -25,7 +25,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from . import adapter
+from . import adapter, proxy_actions
 from .action_ledger import ActionLedger
 from .adapter import (
     ScannerAdapter,
@@ -375,6 +375,11 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
     def tracked_sources(self) -> set[str]:
         """Proxy sources seen online at least once since setup."""
         return set(self._last_online)
+
+    def paused_owners(self) -> list[dict[str, Any]]:
+        """The integrations BlueSight has paused; see
+        :func:`.proxy_actions.describe_paused`."""
+        return proxy_actions.describe_paused(self.hass, self.ledger)
 
     def proxy_device_id_for(self, source: str) -> str | None:
         """The registry device of a proxy, by scanner record first."""

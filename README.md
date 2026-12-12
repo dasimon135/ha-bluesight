@@ -361,8 +361,10 @@ so refuse for the same reasons:
 - a **Repair**, raised for an incident with a fix, which names everything the
   action will stop before you confirm;
 - the **card**: a proxy's detail offers *Restart proxy*, a device's detail
-  *Reload* and *Pause*, or *Resume* once paused. A first click turns the button
-  into *Confirm?*, the second does it. Shown to admins only;
+  *Reload* and *Pause*. A paused device holds no slot and so has no tile: what
+  BlueSight paused is listed under the incidents instead, each with *Resume*.
+  A first click turns the button into *Confirm?*, the second does it. Shown to
+  admins only;
 - the [actions](#actions), from an automation or a script;
 - a **phone notification**, with the blueprint below.
 
@@ -470,6 +472,10 @@ ten-minute lockout give the same ratio and mean nothing alike —
 `longest_saturated_s` and `episodes` are what separate them, and `observed_s`
 says how much evidence any of it rests on (the window is in memory, so it
 restarts with Home Assistant; the sensor's own recorder history does not).
+
+`paused` lists the integrations BlueSight has paused, as `{owner, address,
+devices}`, empty when there are none: `address` is what `bluesight.resume_owner`
+takes.
 
 `availability_degraded` turns `true` if the device/entity registry lookup behind
 ghost-slot detection ever fails. Ghost verdicts are biased toward "alive", so a

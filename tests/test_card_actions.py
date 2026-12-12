@@ -164,3 +164,66 @@ def test_a_refusal_shows_home_assistants_own_message() -> None:
 def test_the_buttons_speak_french() -> None:
     result = _device(language="fr")
     assert _buttons(result) == ["Recharger", "Mettre en pause"]
+
+
+# --- what BlueSight paused ----------------------------------------------------
+#
+# A paused device holds no slot, so it has no tile to open a detail from. The
+# incident sensor's `paused` attribute is where the card finds it instead.
+
+PAUSED = [{"owner": "Madoka Manon", "address": "9C:AC:6D:D4:F9:FC", "devices": 1}]
+
+
+def _paused_states(paused=PAUSED) -> dict:
+    return {
+        **STATES,
+        "binary_sensor.bluesight_incident": {
+            "state": "off",
+            "attributes": {"incident_count": 0, "incidents": [], "paused": paused},
+        },
+    }
+
+
+def _card(user=ADMIN, paused=PAUSED, **scenario) -> dict:
+    return _run(
+        config={"layout": "rings", "show_devices": False},
+        states=_paused_states(paused),
+        user=user,
+        **scenario,
+    )
+
+
+def test_an_admin_sees_what_bluesight_paused_with_resume() -> None:
+    result = _card()
+    assert "Paused by BlueSight" in result["html"]
+    assert "Madoka Manon" in result["html"]
+    assert re.findall(r'<button class="detail-action">([^<]*)</button>', result["html"]) == [
+        "Resume"
+    ]
+
+
+def test_nothing_paused_draws_no_block() -> None:
+    assert "Paused by BlueSight" not in _card(paused=[])["html"]
+
+
+def test_someone_who_is_not_admin_sees_no_block() -> None:
+    """They could not resume it: the action is admin-only."""
+    assert "Paused by BlueSight" not in _card(user={"is_admin": False})["html"]
+
+
+def test_resume_takes_two_clicks_and_names_the_address() -> None:
+    assert _card(actionClick=0)["services"] == []
+    result = _card(actionClick=0, actionConfirm=True)
+    assert result["services"] == [
+        {
+            "domain": "bluesight",
+            "service": "resume_owner",
+            "data": {"address": "9C:AC:6D:D4:F9:FC"},
+        }
+    ]
+
+
+def test_the_paused_block_speaks_french() -> None:
+    result = _card(language="fr")
+    assert "En pause par BlueSight" in result["html"]
+    assert "Relancer" in result["html"]

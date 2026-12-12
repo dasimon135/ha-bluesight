@@ -20,7 +20,8 @@ entities the integration creates:
   cannot name one, and `source_names` the proxies named the way the `detail`
   sentence names them — `kind` ∈ `deadlock` / `ghost_slot` /
   `storm` / `bond_lost` / `proxy_offline` / `proxy_stalled` /
-  `proxy_reboot_storm`).
+  `proxy_reboot_storm`), and `paused` (list of `{owner, address, devices}`,
+  the integrations BlueSight has paused).
 
 ---
 
@@ -277,8 +278,9 @@ button only for a proxy that publishes its `source`, which every proxy BlueSight
 creates does.
 
 **Fix it from the detail.** For an admin, a proxy's detail ends with *Restart
-proxy*, and a device's with *Reload* and *Pause*, or *Resume* once BlueSight has
-paused its integration. The first click turns the button into *Confirm?* for five
+proxy*, and a device's with *Reload* and *Pause*. A paused device holds no slot,
+so it has no tile to open: what BlueSight paused is listed under the incidents
+instead, from the incident sensor's `paused` attribute, each with *Resume*. The first click turns the button into *Confirm?* for five
 seconds; the second, within them, runs the action. The result shows under the
 buttons: *Done.*, or the reason Home Assistant gives for refusing, such as a
 restart less than 10 minutes after the last one. Only what can run is offered:

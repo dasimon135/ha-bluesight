@@ -16,7 +16,7 @@
 //             scenario where the card makes more than one command
 //   user   : `hass.user`, e.g. { is_admin: true }; absent unless given
 //   serviceError: make `hass.callService` fail with that message
-//   actionClick: click the nth `.detail-action` button of the open detail;
+//   actionClick: click the nth `.detail-action` button, card first, then popups;
 //             with `actionConfirm`, click it a second time (the confirmation)
 // Prints: { html, size, dialog, attrs, focused, grid, form } — the card's rendered shadow
 // tree, what it answers for `getCardSize()`, the tree of anything mounted on
@@ -335,13 +335,16 @@ if (scenario.tapRing !== undefined) {
   else press(ring, "click", {});
   await new Promise((resolve) => setImmediate(resolve));
 }
-// Click a button of the open detail's actions row, once or twice. One
+// Click an action button, once or twice: in the card itself first (the
+// paused block), then in whatever popup is open (a detail's actions row). One
 // macrotask afterwards lets the service call settle.
 if (scenario.actionClick !== undefined) {
   const buttons = [];
-  walk(global.document.body, (el) => {
-    if (el.className.split(" ").includes("detail-action")) buttons.push(el);
-  });
+  [card.shadowRoot, global.document.body].forEach((root) =>
+    walk(root, (el) => {
+      if (el.className.split(" ").includes("detail-action")) buttons.push(el);
+    })
+  );
   const button = buttons[scenario.actionClick];
   press(button, "click", {});
   if (scenario.actionConfirm) press(button, "click", {});

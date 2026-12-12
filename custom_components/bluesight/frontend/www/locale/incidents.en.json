@@ -126,5 +126,6 @@
   "card.action.pause": "Pause",
   "card.action.resume": "Resume",
   "card.action.confirm": "Confirm?",
-  "card.action.done": "Done."
+  "card.action.done": "Done.",
+  "card.paused.heading": "Paused by BlueSight"
 }

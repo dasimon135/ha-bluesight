@@ -402,3 +402,14 @@ async def test_an_address_two_integrations_declare_is_refused(world) -> None:
         proxy_actions.async_pause_owner(world.hass, world.coordinator, DEV)
     )
     assert err.translation_key == "owner_unknown"
+
+
+async def test_describe_paused_lists_each_paused_owner_once(world) -> None:
+    assert proxy_actions.describe_paused(world.hass, world.coordinator.ledger) == []
+    world.coordinator.ledger.pause(world.owner.entry_id, [DEV, DEV2])
+    world.coordinator.ledger.pause("deleted_meanwhile", ["DD:DD:DD:DD:DD:DD"])
+    assert proxy_actions.describe_paused(world.hass, world.coordinator.ledger) == [
+        # An entry deleted while paused has nothing left to set up, so it is
+        # not offered: its Resume could only be refused.
+        {"owner": "Madoka", "address": DEV, "devices": 2},
+    ]

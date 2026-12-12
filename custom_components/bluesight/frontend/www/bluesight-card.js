@@ -225,6 +225,7 @@ const EMBEDDED_EN = {
   "card.action.resume": "Resume",
   "card.action.confirm": "Confirm?",
   "card.action.done": "Done.",
+  "card.paused.heading": "Paused by BlueSight",
   "card.editor.title": "Title",
   "card.editor.layout": "Layout",
   "card.editor.layout_helper": "Not set: the full card.",
@@ -808,6 +809,7 @@ class BlueSightCard extends HTMLElement {
     this._renderProxies(proxyEntities, hass);
     if (this._devicesEl) this._renderDevices(proxyEntities, hass);
     this._renderIncidents(incidentEntity, incidentState);
+    this._renderPaused(incidentState);
   }
 
   /**
@@ -1275,23 +1277,7 @@ class BlueSightCard extends HTMLElement {
     note.className = "detail-note";
     note.textContent = message;
     for (const [service, key] of offered) {
-      const button = document.createElement("button");
-      button.className = "detail-action";
-      button.setAttribute("type", "button");
-      button.textContent = this._t(key);
-      let armed = null;
-      button.addEventListener("click", () => {
-        if (armed === null) {
-          button.textContent = this._t("card.action.confirm");
-          armed = setTimeout(() => {
-            armed = null;
-            button.textContent = this._t(key);
-          }, CONFIRM_MS);
-          return;
-        }
-        clearTimeout(armed);
-        armed = null;
-        button.textContent = this._t(key);
+      const button = this._confirmButton(key, () => {
         note.textContent = "";
         this._hass
           .callService("bluesight", service, { ...target })
@@ -1308,6 +1294,85 @@ class BlueSightCard extends HTMLElement {
     }
     host.appendChild(row);
     host.appendChild(note);
+  }
+
+  /**
+   * A button that runs `run` on its second click. The first click only turns
+   * its label into "Confirm?" for a few seconds; a second click within them
+   * runs it, and after them the button is back to where it started. Never the
+   * browser's `confirm()`, which blocks the whole page.
+   */
+  _confirmButton(key, run) {
+    const button = document.createElement("button");
+    button.className = "detail-action";
+    button.setAttribute("type", "button");
+    button.textContent = this._t(key);
+    let armed = null;
+    button.addEventListener("click", () => {
+      if (armed === null) {
+        button.textContent = this._t("card.action.confirm");
+        armed = setTimeout(() => {
+          armed = null;
+          button.textContent = this._t(key);
+        }, CONFIRM_MS);
+        return;
+      }
+      clearTimeout(armed);
+      armed = null;
+      button.textContent = this._t(key);
+      run();
+    });
+    return button;
+  }
+
+  /**
+   * What BlueSight has paused, under the incidents, with a Resume for each.
+   *
+   * A paused device holds no slot, so it has no tile and no detail to offer
+   * Resume from; without this block only the Repair could end a pause. The
+   * list is the incident sensor's `paused` attribute. Admins only, as for
+   * every action: anyone else could only be refused.
+   *
+   * Nothing to say once the Resume succeeds: the attribute empties, the
+   * signature moves and the block is gone on the next render.
+   */
+  _renderPaused(incidentState) {
+    const hass = this._hass;
+    if (!hass || !hass.user || !hass.user.is_admin) return;
+    if (typeof hass.callService !== "function") return;
+    const attrs = (incidentState && incidentState.attributes) || {};
+    const paused = Array.isArray(attrs.paused) ? attrs.paused : [];
+    if (!paused.length) return;
+
+    const block = document.createElement("div");
+    block.className = "paused";
+    const heading = document.createElement("div");
+    heading.className = "incident-heading";
+    heading.textContent = this._t("card.paused.heading");
+    block.appendChild(heading);
+    for (const entry of paused) {
+      const item = entry || {};
+      const row = document.createElement("div");
+      row.className = "paused-row";
+      const name = document.createElement("span");
+      name.className = "paused-owner";
+      name.textContent = String(item.owner || item.address || "");
+      const note = document.createElement("div");
+      note.className = "detail-note";
+      const button = this._confirmButton("card.action.resume", () => {
+        note.textContent = "";
+        hass
+          .callService("bluesight", "resume_owner", { address: String(item.address) })
+          .catch((err) => {
+            note.textContent = (err && err.message) || String(err);
+          });
+      });
+      row.appendChild(name);
+      row.appendChild(button);
+      block.appendChild(row);
+      block.appendChild(note);
+    }
+    this._incidentsEl.appendChild(block);
   }
 
   /** Ask the backend for the device's stays and draw them when they arrive. */
@@ -1682,6 +1747,14 @@ class BlueSightCard extends HTMLElement {
     }
     if (incidentState) {
       parts.push(`inc:${incidentState.state}`);
+      // What is paused is drawn (for an admin), and a pause or a resume can
+      // leave every other drawn value where it was.
+      const paused = (incidentState.attributes || {}).paused;
+      parts.push(
+        `paused:${(Array.isArray(paused) ? paused : [])
+          .map((p) => `${(p || {}).owner}=${(p || {}).address}`)
+          .join(",")}`
+      );
       // The tile's dot turns grey on this alone, with every other drawn value
       // standing still, so it has to be here or the colour lags a whole cycle.
       parts.push(
@@ -3420,6 +3493,19 @@ class BlueSightCard extends HTMLElement {
       }
       .detail-actions {
         margin-top: 14px;
+      }
+      .paused {
+        margin-top: 12px;
+      }
+      .paused-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 6px;
+      }
+      .paused-owner {
+        color: var(--primary-text-color);
       }
       .detail-action-row {
         display: flex;

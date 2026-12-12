@@ -253,6 +253,30 @@ async def async_resume_all(hass: HomeAssistant, ledger: ActionLedger) -> None:
         await _async_end_pause(hass, ledger, entry_id)
 
 
+def describe_paused(hass: HomeAssistant, ledger: ActionLedger) -> list[dict[str, Any]]:
+    """The integrations BlueSight has paused, for the card, sorted by name.
+
+    A paused device holds no slot, so the card has no tile of it to offer
+    Resume from; this list is what it offers it from instead. ``address`` is
+    any one of the entry's addresses, which is what ``resume_owner`` takes. An
+    entry deleted while paused is left out: nothing is left to set up, and a
+    Resume shown for it could only be refused.
+    """
+    paused = []
+    for entry_id, addresses in ledger.paused_entries().items():
+        entry = hass.config_entries.async_get_entry(entry_id)
+        if entry is None or not addresses:
+            continue
+        paused.append(
+            {
+                "owner": entry.title,
+                "address": addresses[0],
+                "devices": len(_entry_devices(hass, entry_id)),
+            }
+        )
+    return sorted(paused, key=lambda p: (p["owner"], p["address"]))
+
+
 def describe_proxy(
     hass: HomeAssistant, coordinator: BlueSightCoordinator, source: str
 ) -> dict[str, Any]:
