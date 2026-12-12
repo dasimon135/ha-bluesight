@@ -1,0 +1,63 @@
+"""What BlueSight did, so its detectors do not read it back as a fault."""
+from __future__ import annotations
+
+from custom_components.bluesight.action_ledger import (
+    EXPECTED_REBOOT_S,
+    RELOAD_QUIET_S,
+    RESTART_COOLDOWN_S,
+    ActionLedger,
+)
+
+P = "D0:CF:13:0F:05:5A"
+DEV = "AA:BB:CC:DD:EE:01"
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_a_restart_makes_the_next_reboot_expected_for_five_minutes():
+    clock = Clock()
+    ledger = ActionLedger(clock)
+    assert not ledger.reboot_expected(P)
+    ledger.record_restart(P.lower())
+    assert ledger.reboot_expected(P)
+    clock.now += EXPECTED_REBOOT_S + 1
+    assert not ledger.reboot_expected(P)
+
+
+def test_a_second_restart_inside_the_cooldown_is_refused_with_the_first_time():
+    clock = Clock()
+    ledger = ActionLedger(clock)
+    ledger.record_restart(P)
+    clock.now += 60
+    assert ledger.restart_blocked_since(P) == 1000.0
+    clock.now = 1000.0 + RESTART_COOLDOWN_S + 1
+    assert ledger.restart_blocked_since(P) is None
+
+
+def test_a_reload_quiets_the_address_for_two_minutes():
+    clock = Clock()
+    ledger = ActionLedger(clock)
+    ledger.record_reload(DEV.lower())
+    assert ledger.quiet_addresses() == {DEV}
+    clock.now += RELOAD_QUIET_S + 1
+    assert ledger.quiet_addresses() == set()
+
+
+def test_a_paused_entry_quiets_all_its_addresses_until_resumed():
+    ledger = ActionLedger(Clock())
+    ledger.pause("entry1", [DEV, "AA:BB:CC:DD:EE:02"])
+    assert ledger.entry_paused("entry1")
+    assert ledger.quiet_addresses() == {DEV, "AA:BB:CC:DD:EE:02"}
+    assert ledger.resume("entry1") == [DEV, "AA:BB:CC:DD:EE:02"]
+    assert not ledger.entry_paused("entry1")
+    assert ledger.quiet_addresses() == set()
+
+
+def test_resuming_an_entry_that_is_not_paused_returns_none():
+    assert ActionLedger(Clock()).resume("nope") is None
