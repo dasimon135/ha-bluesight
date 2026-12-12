@@ -26,9 +26,19 @@ tested under Node through `tests/card_harness.js`.
 - Work in a worktree, never in the root checkout:
   `git worktree add .worktrees/v2-actions -b feat/v2-proxy-actions origin/main`
   then cherry-pick the two plan commits from `docs/v2-proxy-actions-design`.
-- Run the suite from the repo root with `py -m pytest -q`. Baseline on
-  2026-12-12: `1064 passed, 1 skipped`. Every task ends with the full suite
-  green, not just its own file.
+- Run the suite from the repo root with `py -3.14 -m pytest -q -rs`. A bare
+  `py` now starts Python 3.15, which has no pytest. Baseline on 2026-12-12:
+  `1064 passed, 1 skipped`, the skip being `test_config_flow.py`. Every task
+  ends with the full suite green, not just its own file, and with the skip
+  list read: more than that one skip means the run proved less than it says.
+- The HA-fixture tests (Tasks 6, 7, 8) skip on Windows, since their plugin
+  imports the Unix-only `fcntl`. Run them in a Linux container that mirrors
+  the CI job in `validate.yml`: Python 3.14 plus Node (the card tests need
+  it), `pip install -r requirements_test.txt`, then
+  `python -m pytest --override-ini "addopts="`. Do not add
+  `-p pytest_homeassistant_custom_component.plugins`: the plugin already
+  autoloads once `addopts` is cleared, and pytest aborts with "Plugin already
+  registered under a different name".
 - `ruff check .` must stay clean (CI runs it).
 - Public text (code comments, strings, README, commits) is English. The French
   catalogue (`fr.json`, `incidents.fr.json`) is the only French. Never use the
@@ -112,7 +122,7 @@ def test_every_kind_is_decided():
 
 **Step 2: Run it, expect an ImportError**
 
-Run: `py -m pytest tests/test_remedy.py -q`
+Run: `py -3.14 -m pytest tests/test_remedy.py -q`
 Expected: FAIL, `cannot import name 'Remedy'`.
 
 **Step 3: Implement**
@@ -180,7 +190,7 @@ Note: `test_a_deadlock...` expects `P2` (`D0:CF:13:0E...` sorts before
 
 **Step 4: Run the file, then the suite**
 
-Run: `py -m pytest tests/test_remedy.py -q` then `py -m pytest -q`
+Run: `py -3.14 -m pytest tests/test_remedy.py -q` then `py -3.14 -m pytest -q`
 Expected: all pass.
 
 **Step 5: Commit**
@@ -226,7 +236,7 @@ def test_an_incident_with_no_remedy_says_so_with_empty_strings():
 
 **Step 2: Run, expect the first test to fail on the missing keys**
 
-Run: `py -m pytest tests/test_events.py -q`
+Run: `py -3.14 -m pytest tests/test_events.py -q`
 
 **Step 3: Implement**
 
