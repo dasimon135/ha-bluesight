@@ -27,9 +27,13 @@ EXPECTED_REBOOT_S = 300.0
 #: The least time between two restarts of one proxy by BlueSight. What stops a
 #: looping automation from keeping a proxy down.
 RESTART_COOLDOWN_S = 600.0
-#: How long a reloaded device is left out of the detectors. A reload is one
-#: release while the entities are briefly unavailable.
-RELOAD_QUIET_S = 120.0
+#: How long a reloaded device is left out of the detectors. A reload releases
+#: the slot and leaves the entities unavailable until the device reconnects,
+#: and a thermostat that was holding a connection stops advertising, so it can
+#: take minutes to be found again: a Daikin BRC1H measured 2 min 10 s, failing
+#: attempts all the while. Five minutes, as for an expected reboot, and as long
+#: as the storm window those failures would otherwise fill.
+RELOAD_QUIET_S = 300.0
 
 
 class ActionLedger:

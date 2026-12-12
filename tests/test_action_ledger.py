@@ -72,3 +72,14 @@ def test_the_cooldown_says_how_long_is_left():
     assert ledger.restart_cooldown_left(P) == RESTART_COOLDOWN_S - 60
     clock.now += RESTART_COOLDOWN_S
     assert ledger.restart_cooldown_left(P) is None
+
+
+def test_a_reload_stays_quiet_through_a_slow_thermostat_reconnect():
+    """Measured on real hardware: a reloaded Daikin BRC1H took 2 min 10 s to
+    reconnect, failing attempts all the while. Those failures are the reload's
+    doing and must not reach the storm window."""
+    clock = Clock()
+    ledger = ActionLedger(clock)
+    ledger.record_reload(DEV)
+    clock.now += 130
+    assert DEV in ledger.quiet_addresses()
