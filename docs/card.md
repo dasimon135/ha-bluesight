@@ -276,6 +276,17 @@ and asks for them over `bluesight/proxy_timeline` when you tap. A ring is a
 button only for a proxy that publishes its `source`, which every proxy BlueSight
 creates does.
 
+**Fix it from the detail.** For an admin, a proxy's detail ends with *Restart
+proxy*, and a device's with *Reload* and *Pause*, or *Resume* once BlueSight has
+paused its integration. The first click turns the button into *Confirm?* for five
+seconds; the second, within them, runs the action. The result shows under the
+buttons: *Done.*, or the reason Home Assistant gives for refusing, such as a
+restart less than 10 minutes after the last one. Only what can run is offered:
+no button for a proxy without a restart button, or for a device no single
+integration owns. Anyone who is not an admin sees no buttons, and the card does
+not even ask. See
+[Fixing from BlueSight](../README.md#fixing-from-bluesight).
+
 **`popup_layout`** picks what the one-line card's popup shows: `full` (the
 default) or `rings`. With `rings`, the popup holds the ring layout, and a tap on
 one of its devices or rings **changes that same popup's screen** instead of opening a
