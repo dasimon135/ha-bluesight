@@ -17,10 +17,12 @@ pytest.importorskip("pytest_homeassistant_custom_component.plugins")
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.bluesight import _async_register_services, _shared_ledger
+from custom_components.bluesight.api import async_register_commands
 from custom_components.bluesight.const import DOMAIN
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import Unauthorized
+from homeassistant.setup import async_setup_component
 
 SOURCE = "D0:CF:13:0F:05:5A"
 ADDR = "AA:BB:CC:DD:EE:01"
@@ -121,3 +123,33 @@ async def test_without_a_pause_deleting_bluesight_sets_nothing_up(
     ) as setup:
         await hass.config_entries.async_remove(ours.entry_id)
     setup.assert_not_awaited()
+
+
+# --- the card's question, over a real WebSocket -----------------------------
+
+
+async def test_the_card_asks_over_the_websocket_and_is_told_it_is_admin(
+    hass: HomeAssistant, coordinator, hass_ws_client
+) -> None:
+    assert await async_setup_component(hass, "websocket_api", {})
+    async_register_commands(hass)
+    client = await hass_ws_client(hass)
+    with patch(
+        "custom_components.bluesight.proxy_actions.describe_proxy",
+        return_value={"restart": True, "reason": "", "devices": 2},
+    ) as described:
+        await client.send_json(
+            {"id": 1, "type": "bluesight/actions", "source": SOURCE}
+        )
+        reply = await client.receive_json()
+    assert reply["success"], reply
+    assert reply["result"] == {"restart": True, "reason": "", "devices": 2, "admin": True}
+    assert described.call_args.args[1:] == (coordinator, SOURCE)
+
+    # Asking about a proxy and a device at once is refused by the schema.
+    await client.send_json(
+        {"id": 2, "type": "bluesight/actions", "source": SOURCE, "address": ADDR}
+    )
+    reply = await client.receive_json()
+    assert not reply["success"]
+    assert reply["error"]["code"] == "invalid_format"

@@ -156,6 +156,9 @@ const CATALOGUE_REQUESTS = new Map();
 // Kept byte-identical to the `card.*` half of the shipped English catalogue by
 // tests/test_card_locale.py: change one and the test tells you to change the
 // other.
+// How long an action button waits for its confirming second click.
+const CONFIRM_MS = 5000;
+
 const EMBEDDED_EN = {
   "card.proxies.empty": "No BlueSight proxies found. Once the integration is set up, sensor.<proxy>_slots_used entities appear automatically. You can also list them explicitly with the `proxies:` config option.",
   "card.proxy.missing": "missing",
@@ -216,6 +219,12 @@ const EMBEDDED_EN = {
   "card.detail.ago": "{hours} h ago",
   "card.detail.now": "now",
   "card.dialog.close": "Close",
+  "card.action.restart": "Restart proxy",
+  "card.action.reload": "Reload",
+  "card.action.pause": "Pause",
+  "card.action.resume": "Resume",
+  "card.action.confirm": "Confirm?",
+  "card.action.done": "Done.",
   "card.editor.title": "Title",
   "card.editor.layout": "Layout",
   "card.editor.layout_helper": "Not set: the full card.",
@@ -1195,7 +1204,110 @@ class BlueSightCard extends HTMLElement {
 
     this._detailToken = (this._detailToken || 0) + 1;
     this._loadTimeline(entry.address, timeline, used, this._detailToken);
+    this._loadActions(body, { address: String(entry.address) }, this._detailToken);
     return body;
+  }
+
+  /**
+   * The detail's actions: restart a proxy; reload, pause or resume the
+   * integration that owns a device. What may be offered is asked for, by the
+   * same checks the action itself runs, so the card never shows a button that
+   * is certain to be refused.
+   *
+   * Only for an admin. The actions are registered admin-only, so for anyone
+   * else the answer could only be no and the question is not even asked; the
+   * backend's own `admin` flag is honoured all the same. Nothing to offer, or
+   * no answer at all, draws no row: the rest of the detail stands either way.
+   *
+   * `host` and `message` are for the redraw after an action succeeds, which
+   * keeps the "Done." under whatever is now offered: Resume after a pause,
+   * nothing during a restart's cooldown.
+   */
+  _loadActions(body, target, token, host = null, message = "") {
+    const hass = this._hass;
+    if (!hass || !hass.user || !hass.user.is_admin) return;
+    if (typeof hass.callWS !== "function" || typeof hass.callService !== "function") {
+      return;
+    }
+    hass
+      .callWS({ type: "bluesight/actions", ...target })
+      .then((info) => {
+        if (token !== this._detailToken) return;
+        const offered = this._offeredActions(target, info || {});
+        if (!host) {
+          if (!offered.length) return;
+          host = document.createElement("div");
+          host.className = "detail-actions";
+          body.appendChild(host);
+        }
+        this._drawActions(host, body, target, token, offered, message);
+      })
+      .catch(() => {});
+  }
+
+  /** The `[service, label key]` pairs to offer, from the backend's answer. */
+  _offeredActions(target, info) {
+    if (!info.admin) return [];
+    if ("source" in target) {
+      return info.restart ? [["restart_proxy", "card.action.restart"]] : [];
+    }
+    if (!info.owner) return [];
+    return info.paused
+      ? [["resume_owner", "card.action.resume"]]
+      : [
+          ["reload_owner", "card.action.reload"],
+          ["pause_owner", "card.action.pause"],
+        ];
+  }
+
+  /**
+   * One button per action. The first click only turns the label into
+   * "Confirm?" for a few seconds; the second, within them, calls the action.
+   * Never the browser's `confirm()`, which blocks the whole page. The outcome
+   * goes under the row: "Done.", or the refusal Home Assistant has already
+   * translated.
+   */
+  _drawActions(host, body, target, token, offered, message) {
+    host.innerHTML = "";
+    const row = document.createElement("div");
+    row.className = "detail-action-row";
+    const note = document.createElement("div");
+    note.className = "detail-note";
+    note.textContent = message;
+    for (const [service, key] of offered) {
+      const button = document.createElement("button");
+      button.className = "detail-action";
+      button.setAttribute("type", "button");
+      button.textContent = this._t(key);
+      let armed = null;
+      button.addEventListener("click", () => {
+        if (armed === null) {
+          button.textContent = this._t("card.action.confirm");
+          armed = setTimeout(() => {
+            armed = null;
+            button.textContent = this._t(key);
+          }, CONFIRM_MS);
+          return;
+        }
+        clearTimeout(armed);
+        armed = null;
+        button.textContent = this._t(key);
+        note.textContent = "";
+        this._hass
+          .callService("bluesight", service, { ...target })
+          .then(() => {
+            if (token !== this._detailToken) return;
+            this._loadActions(body, target, token, host, this._t("card.action.done"));
+          })
+          .catch((err) => {
+            if (token !== this._detailToken) return;
+            note.textContent = (err && err.message) || String(err);
+          });
+      });
+      row.appendChild(button);
+    }
+    host.appendChild(row);
+    host.appendChild(note);
   }
 
   /** Ask the backend for the device's stays and draw them when they arrive. */
@@ -1374,6 +1486,7 @@ class BlueSightCard extends HTMLElement {
 
     this._detailToken = (this._detailToken || 0) + 1;
     this._loadProxyTimeline(source, list, this._detailToken);
+    this._loadActions(body, { source: String(source) }, this._detailToken);
     return body;
   }
 
@@ -3304,6 +3417,29 @@ class BlueSightCard extends HTMLElement {
         height: 8px;
         margin-right: 6px;
         border-radius: 2px;
+      }
+      .detail-actions {
+        margin-top: 14px;
+      }
+      .detail-action-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .detail-action {
+        padding: 6px 12px;
+        font: inherit;
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: var(--primary-color, #03a9f4);
+        background: transparent;
+        border: 1px solid var(--primary-color, #03a9f4);
+        border-radius: 16px;
+        cursor: pointer;
+      }
+      .detail-action:focus-visible {
+        outline: 2px solid var(--primary-color, #03a9f4);
+        outline-offset: 2px;
       }
       .detail-note {
         margin-top: 8px;

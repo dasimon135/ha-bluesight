@@ -1,0 +1,166 @@
+"""Restart, reload, pause and resume from a detail of the card.
+
+The detail asks ``bluesight/actions`` what it may offer and calls the matching
+``bluesight.*`` action on a second click. Only for an admin: the actions are
+registered admin-only, so a button shown to anyone else could only fail.
+
+They run the shipped card under Node (``tests/card_harness.js``) and are
+skipped when Node is not installed.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+NODE = shutil.which("node")
+HARNESS = Path(__file__).with_name("card_harness.js")
+
+pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed")
+
+SOURCE = "D0:CF:13:0F:05:5A"
+DEVICE = "AA:BB:CC:DD:EE:01"
+ADMIN = {"is_admin": True}
+
+STATES = {
+    "sensor.attic_slots_used": {
+        "state": "1",
+        "attributes": {
+            "total": 3,
+            "free": 2,
+            "source": SOURCE,
+            "allocated_devices": [
+                {
+                    "address": DEVICE,
+                    "name": "Madoka attic",
+                    "device_id": "d1",
+                    "path": {"rssi": -60, "quality": "good"},
+                }
+            ],
+            "friendly_name": "Proxy Attic Slots Used",
+        },
+    }
+}
+
+PROXY_OFFERS = {"restart": True, "reason": "", "devices": 1, "admin": True}
+DEVICE_OFFERS = {"owner": "Madoka", "paused": False, "devices": 1, "reason": "", "admin": True}
+
+
+def _run(**scenario) -> dict:
+    out = subprocess.run(
+        [NODE, str(HARNESS), json.dumps({"states": STATES, **scenario})],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=30,
+    )
+    return json.loads(out.stdout)
+
+
+def _proxy(offers=PROXY_OFFERS, user=ADMIN, **scenario) -> dict:
+    return _run(
+        config={"layout": "rings", "show_devices": False},
+        tapRing=0,
+        user=user,
+        wsByType={"bluesight/proxy_timeline": {}, "bluesight/actions": offers},
+        **scenario,
+    )
+
+
+def _device(offers=DEVICE_OFFERS, user=ADMIN, **scenario) -> dict:
+    return _run(
+        config={"layout": "rings"},
+        tapDevice=0,
+        user=user,
+        wsByType={"bluesight/device_timeline": {}, "bluesight/actions": offers},
+        **scenario,
+    )
+
+
+def _buttons(result: dict) -> list[str]:
+    return re.findall(r'<button class="detail-action">([^<]*)</button>', result["dialog"])
+
+
+# --- what is offered ----------------------------------------------------------
+
+
+def test_a_proxy_detail_asks_what_it_may_offer_by_source() -> None:
+    result = _proxy()
+    assert {"type": "bluesight/actions", "source": SOURCE} in result["ws"]
+    assert _buttons(result) == ["Restart proxy"]
+
+
+def test_a_device_detail_asks_by_address_and_offers_reload_and_pause() -> None:
+    result = _device()
+    assert {"type": "bluesight/actions", "address": DEVICE} in result["ws"]
+    assert _buttons(result) == ["Reload", "Pause"]
+
+
+def test_a_paused_device_offers_only_resume() -> None:
+    assert _buttons(_device({**DEVICE_OFFERS, "paused": True})) == ["Resume"]
+
+
+def test_nothing_to_offer_draws_no_row() -> None:
+    for result in (
+        _proxy({**PROXY_OFFERS, "restart": False, "reason": "no_restart_button"}),
+        _device({**DEVICE_OFFERS, "owner": "", "reason": "owner_unknown"}),
+    ):
+        assert "detail-actions" not in result["dialog"]
+
+
+def test_the_backend_saying_not_admin_draws_no_row() -> None:
+    assert "detail-actions" not in _proxy({**PROXY_OFFERS, "admin": False})["dialog"]
+
+
+def test_a_user_who_is_not_admin_is_not_even_asked() -> None:
+    """The actions are admin-only; asking on anyone else's behalf is a
+    round trip whose only possible answer is no."""
+    for result in (_proxy(user={"is_admin": False}), _proxy(user=None)):
+        assert not any(m["type"] == "bluesight/actions" for m in result["ws"])
+        assert "detail-actions" not in result["dialog"]
+
+
+def test_a_failed_question_draws_no_row() -> None:
+    assert "detail-actions" not in _proxy(wsError=True)["dialog"]
+
+
+# --- two clicks -------------------------------------------------------------
+
+
+def test_one_click_only_asks_for_confirmation() -> None:
+    result = _proxy(actionClick=0)
+    assert result["services"] == []
+    assert _buttons(result) == ["Confirm?"]
+
+
+def test_the_second_click_restarts_the_proxy() -> None:
+    result = _proxy(actionClick=0, actionConfirm=True)
+    assert result["services"] == [
+        {"domain": "bluesight", "service": "restart_proxy", "data": {"source": SOURCE}}
+    ]
+    assert "Done." in result["dialog"]
+
+
+def test_the_second_click_pauses_the_device_owner() -> None:
+    result = _device(actionClick=1, actionConfirm=True)
+    assert result["services"] == [
+        {"domain": "bluesight", "service": "pause_owner", "data": {"address": DEVICE}}
+    ]
+
+
+def test_a_refusal_shows_home_assistants_own_message() -> None:
+    message = "BlueSight restarted Proxy Attic less than 10 minutes ago. Try again in 9 min."
+    result = _proxy(actionClick=0, actionConfirm=True, serviceError=message)
+    assert message in result["dialog"]
+    assert "Done." not in result["dialog"]
+
+
+def test_the_buttons_speak_french() -> None:
+    result = _device(language="fr")
+    assert _buttons(result) == ["Recharger", "Mettre en pause"]
