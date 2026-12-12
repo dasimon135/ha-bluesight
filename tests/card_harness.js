@@ -12,11 +12,11 @@
 //   back    — then click the detail's "back"
 //   ws / wsError / noWS — what the timeline command answers, fails with, or
 //             absent altogether
-//   wsByType — answers keyed by command type, checked before `ws`, for a
+//   wsByType: answers keyed by command type, checked before `ws`, for a
 //             scenario where the card makes more than one command
-//   user    — `hass.user`, e.g. { is_admin: true }; absent unless given
-//   serviceError — make `hass.callService` fail with that message
-//   actionClick — click the nth `.detail-action` button of the open detail;
+//   user   : `hass.user`, e.g. { is_admin: true }; absent unless given
+//   serviceError: make `hass.callService` fail with that message
+//   actionClick: click the nth `.detail-action` button of the open detail;
 //             with `actionConfirm`, click it a second time (the confirmation)
 // Prints: { html, size, dialog, attrs, focused, grid, form } — the card's rendered shadow
 // tree, what it answers for `getCardSize()`, the tree of anything mounted on
