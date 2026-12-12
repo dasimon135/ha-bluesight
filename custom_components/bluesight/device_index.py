@@ -448,3 +448,22 @@ def owner_of_address(
     if len(owners) != 1 or None in owners:
         return None
     return owners.pop()
+
+
+def registry_devices(registry: Any) -> list[Any]:
+    """Every device entry, on either side of Home Assistant's registry change.
+
+    Newer cores iterate ``registry.devices`` as the entries themselves and
+    deprecate its mapping methods (a logged warning now, removal in 2027.9).
+    Older ones -- still within what this integration supports -- expose a
+    mapping, which iterates as *ids*. Iterating is the one form both accept;
+    the lookup below only ever runs on a core where it is not deprecated.
+
+    Here rather than in the coordinator because :mod:`.proxy_actions` walks the
+    registry too, and the coordinator imports that module.
+    """
+    devices = registry.devices
+    items = list(devices)
+    if items and isinstance(items[0], str):
+        return [devices[device_id] for device_id in items]
+    return items

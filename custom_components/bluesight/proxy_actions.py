@@ -33,7 +33,12 @@ from homeassistant.helpers import entity_registry as er
 
 from .action_ledger import ActionLedger
 from .const import DOMAIN
-from .device_index import ble_addresses, owner_of_address, restart_button
+from .device_index import (
+    ble_addresses,
+    owner_of_address,
+    registry_devices,
+    restart_button,
+)
 from .model import normalize_address
 
 if TYPE_CHECKING:
@@ -114,7 +119,7 @@ def _owner(
     snapshot.
     """
     entry_id = owner_of_address(
-        dr.async_get(hass).devices.values(), address, dr.CONNECTION_BLUETOOTH
+        registry_devices(dr.async_get(hass)), address, dr.CONNECTION_BLUETOOTH
     )
     entry = hass.config_entries.async_get_entry(entry_id) if entry_id else None
     if entry is None:

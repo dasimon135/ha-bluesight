@@ -51,6 +51,7 @@ from .device_index import (
     DeviceIndex,
     build_device_index,
     build_proxy_index,
+    registry_devices,
     resolve_proxy_names,
 )
 from .history import ConnectionHistory, history_attributes
@@ -113,22 +114,6 @@ _STORE_SAVE_INTERVAL_S = 300
 #: the longest holders are the ones worth reading, and the answer says how many
 #: were left out.
 PROXY_TIMELINE_DEVICES = 12
-
-
-def _registry_devices(registry: dr.DeviceRegistry) -> list[dr.DeviceEntry]:
-    """Every device entry, on either side of Home Assistant's registry change.
-
-    Newer cores iterate ``registry.devices`` as the entries themselves and
-    deprecate its mapping methods (a logged warning now, removal in 2027.9).
-    Older ones -- still within what this integration supports -- expose a
-    mapping, which iterates as *ids*. Iterating is the one form both accept;
-    the lookup below only ever runs on a core where it is not deprecated.
-    """
-    devices = registry.devices
-    items = list(devices)
-    if items and isinstance(items[0], str):
-        return [devices[device_id] for device_id in items]
-    return items
 
 
 class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
@@ -973,7 +958,7 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         """
         try:
             return build_device_index(
-                _registry_devices(dr.async_get(self.hass)),
+                registry_devices(dr.async_get(self.hass)),
                 bluetooth_connection=dr.CONNECTION_BLUETOOTH,
                 network_connection=dr.CONNECTION_NETWORK_MAC,
                 # Also read back what the user renamed *our own* per-proxy

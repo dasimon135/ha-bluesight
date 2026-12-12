@@ -13,6 +13,7 @@ from custom_components.bluesight.device_index import (
     device_owner_entry,
     owner_entry,
     owner_of_address,
+    registry_devices,
     restart_button,
 )
 
@@ -161,3 +162,39 @@ def test_an_ambiguous_older_device_makes_the_address_ambiguous():
 
 def test_an_address_no_device_carries_has_no_owner():
     assert owner_of_address([_new("e1")], ADDR, BT) is None
+
+
+# --- reading the whole registry ------------------------------------------------
+
+
+class _Entries:
+    """`registry.devices` on a core that iterates it as the entries and logs
+    a deprecation for any mapping use."""
+
+    def __init__(self, entries):
+        self._entries = list(entries)
+
+    def __iter__(self):
+        return iter(self._entries)
+
+    def values(self):
+        raise AssertionError("mapping use of registry.devices is deprecated")
+
+    def __getitem__(self, key):
+        raise AssertionError("mapping use of registry.devices is deprecated")
+
+
+def test_the_registry_is_iterated_where_it_iterates_as_entries():
+    a, b = _new("e1"), _new("e2")
+    assert registry_devices(SimpleNamespace(devices=_Entries([a, b]))) == [a, b]
+
+
+def test_an_older_registry_iterating_as_ids_is_looked_up():
+    a, b = _new("e1"), _new("e2")
+    registry = SimpleNamespace(devices={"id-a": a, "id-b": b})
+    assert registry_devices(registry) == [a, b]
+
+
+def test_an_empty_registry_is_empty_either_way():
+    assert registry_devices(SimpleNamespace(devices={})) == []
+    assert registry_devices(SimpleNamespace(devices=_Entries([]))) == []
