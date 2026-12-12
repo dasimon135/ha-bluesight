@@ -129,7 +129,7 @@
         "step": {
           "confirm": {
             "title": "Restart {proxy}?",
-            "description": "Restart {proxy}? It reboots in under a minute. The {devices} other devices it serves lose their connection meanwhile and reconnect on their own."
+            "description": "Restart {proxy}? It reboots in under a minute. Every device connected to it loses its connection meanwhile and reconnects on its own. Other devices connected to this proxy right now: {devices}."
           }
         },
         "abort": {
@@ -151,7 +151,7 @@
         "step": {
           "confirm": {
             "title": "Pause {owner}?",
-            "description": "Pause {owner}? It stops trying to reach {device} so the device can recover. {devices} devices belong to it and all of them stop until you resume it, or until Home Assistant restarts. If {device} is a Daikin thermostat, turn its Bluetooth off and on while it is paused."
+            "description": "Pause {owner}? It stops trying to reach {device} so the device can recover. Every device that belongs to it stops until you resume it, or until Home Assistant restarts. Devices that belong to {owner}: {devices}. If {device} is a Daikin thermostat, turn its Bluetooth off and on while it is paused."
           }
         },
         "abort": {
