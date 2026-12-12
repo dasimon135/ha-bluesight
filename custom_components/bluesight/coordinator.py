@@ -376,31 +376,12 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         """Proxy sources seen online at least once since setup."""
         return set(self._last_online)
 
-    def device_id_for(self, address: str) -> str | None:
-        """The registry device of a peripheral address, by the same index the
-        snapshot uses."""
-        return self._build_device_index().peripherals.get(normalize_address(address))
-
     def proxy_device_id_for(self, source: str) -> str | None:
         """The registry device of a proxy, by scanner record first."""
         index = self._build_device_index()
         return build_proxy_index(
             self._scanner_device_records(), index.proxies
         ).get(normalize_address(source))
-
-    def addresses_of_devices(self, device_ids: Iterable[str]) -> list[str]:
-        """The peripheral addresses that resolve to any of ``device_ids``.
-
-        The inverse of :meth:`device_id_for`, by the same Bluetooth-only index,
-        so pausing an integration quiets exactly the addresses the detectors
-        would otherwise judge for its devices. Sorted, for a stable ledger.
-        """
-        wanted = set(device_ids)
-        return sorted(
-            address
-            for address, device_id in self._build_device_index().peripherals.items()
-            if device_id in wanted
-        )
 
     async def async_setup(self) -> None:
         """Take the first snapshot, then start the push subscription.

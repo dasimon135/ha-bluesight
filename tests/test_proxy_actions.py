@@ -47,7 +47,6 @@ class _Coordinator:
         self.now = 1000.0
         self.ledger = ActionLedger(lambda: self.now)
         self.storm_window = FailureWindow(300, 5, clock=lambda: self.now)
-        self.peripherals: dict[str, str] = {}
         self.proxies: dict[str, str] = {}
         self.data = SimpleNamespace(
             incidents=[GHOST],
@@ -57,15 +56,8 @@ class _Coordinator:
         )
         self.async_request_refresh = AsyncMock()
 
-    def device_id_for(self, address):
-        return self.peripherals.get(address)
-
     def proxy_device_id_for(self, source):
         return self.proxies.get(source)
-
-    def addresses_of_devices(self, device_ids):
-        wanted = set(device_ids)
-        return sorted(a for a, d in self.peripherals.items() if d in wanted)
 
 
 @pytest.fixture
@@ -79,12 +71,11 @@ def world(hass: HomeAssistant):
     owner = MockConfigEntry(domain="fake_owner", title="Madoka")
     owner.add_to_hass(hass)
     for address in (DEV, DEV2):
-        device = devices.async_get_or_create(
+        devices.async_get_or_create(
             config_entry_id=owner.entry_id,
             connections={(dr.CONNECTION_BLUETOOTH, address)},
             name=f"Thermostat {address[-2:]}",
         )
-        coordinator.peripherals[address] = device.id
 
     esphome = MockConfigEntry(domain="esphome", title="atome")
     esphome.add_to_hass(hass)
@@ -200,11 +191,10 @@ async def test_a_device_with_no_known_owner_is_refused(world) -> None:
 async def test_a_device_owned_by_bluesight_itself_is_refused(world) -> None:
     ours = MockConfigEntry(domain="bluesight", title="BlueSight")
     ours.add_to_hass(world.hass)
-    device = dr.async_get(world.hass).async_get_or_create(
+    dr.async_get(world.hass).async_get_or_create(
         config_entry_id=ours.entry_id,
         connections={(dr.CONNECTION_BLUETOOTH, "22:22:22:22:22:22")},
     )
-    world.coordinator.peripherals["22:22:22:22:22:22"] = device.id
     err = await _refused(
         proxy_actions.async_pause_owner(world.hass, world.coordinator, "22:22:22:22:22:22")
     )
@@ -394,3 +384,21 @@ async def test_resume_all_ends_every_pause(world) -> None:
         [world.owner.entry_id, other.entry_id]
     )
     assert ledger.paused_entries() == {}
+
+
+async def test_an_address_two_integrations_declare_is_refused(world) -> None:
+    """Home Assistant 2026.8 keeps one device per integration, so a second
+    integration declaring DEV gets a device of its own carrying the same
+    address. Neither may be reloaded or paused on a guess."""
+    if "config_entry_id" not in {a.name for a in dr.DeviceEntry.__attrs_attrs__}:
+        pytest.skip("before 2026.8 the registry merges both into one device")
+    other = MockConfigEntry(domain="other_ble", title="Other")
+    other.add_to_hass(world.hass)
+    dr.async_get(world.hass).async_get_or_create(
+        config_entry_id=other.entry_id,
+        connections={(dr.CONNECTION_BLUETOOTH, DEV)},
+    )
+    err = await _refused(
+        proxy_actions.async_pause_owner(world.hass, world.coordinator, DEV)
+    )
+    assert err.translation_key == "owner_unknown"

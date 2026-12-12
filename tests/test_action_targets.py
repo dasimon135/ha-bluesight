@@ -6,7 +6,15 @@ nobody asked about.
 """
 from __future__ import annotations
 
-from custom_components.bluesight.device_index import owner_entry, restart_button
+from types import SimpleNamespace
+
+from custom_components.bluesight.device_index import (
+    ble_addresses,
+    device_owner_entry,
+    owner_entry,
+    owner_of_address,
+    restart_button,
+)
 
 RESTART = ("button.atome_restart", "restart", "Restart", "D0:CF:13:0F:05:58/0/button/Restart")
 
@@ -63,3 +71,93 @@ def test_a_primary_not_among_the_entries_falls_back_to_the_single_entry_rule():
 
 def test_no_entry_owns_nothing():
     assert owner_entry([], None) is None
+
+
+# --- who owns a Bluetooth address, across registry versions -------------------
+#
+# Home Assistant 2026.8 restricted a device to one config entry
+# (`config_entry_id`) and split every older composite device into one device per
+# integration, each keeping a copy of the identifiers and connections. One BLE
+# address can therefore sit on several devices of different integrations. Before
+# 2026.8 a device carried a set (`config_entries`) and a `primary_config_entry`.
+
+BT = "bluetooth"
+ADDR = "AA:BB:CC:DD:EE:01"
+
+
+def _new(entry, *, connections=(), identifiers=()):
+    """A device as Home Assistant 2026.8 and later store it."""
+    return SimpleNamespace(
+        config_entry_id=entry,
+        connections=set(connections),
+        identifiers=set(identifiers),
+    )
+
+
+class _Old:
+    """A device as Home Assistant before 2026.8 stores it."""
+
+    def __init__(self, entries, primary=None, *, connections=(), identifiers=()):
+        self.config_entries = set(entries)
+        self.primary_config_entry = primary
+        self.connections = set(connections)
+        self.identifiers = set(identifiers)
+
+
+class _Deprecated(SimpleNamespace):
+    """2026.8+: reading `config_entries` is deprecated and logs a warning."""
+
+    @property
+    def config_entries(self):
+        raise AssertionError("config_entries read on a 2026.8+ device")
+
+
+def test_a_current_device_is_owned_by_its_one_entry_without_the_deprecated_read():
+    device = _Deprecated(config_entry_id="e1", connections=set(), identifiers=set())
+    assert device_owner_entry(device) == "e1"
+
+
+def test_an_older_device_keeps_the_primary_rule():
+    assert device_owner_entry(_Old(["a", "b"], "b")) == "b"
+    assert device_owner_entry(_Old(["a", "b"])) is None
+
+
+def test_the_ble_addresses_are_bluetooth_connections_and_mac_identifiers():
+    device = _new(
+        "e1",
+        connections={(BT, ADDR.lower()), ("mac", "11:22:33:44:55:66")},
+        identifiers={("daikin_madoka", "AA:BB:CC:DD:EE:02"), ("x", "service")},
+    )
+    assert ble_addresses(device, BT) == {ADDR, "AA:BB:CC:DD:EE:02"}
+
+
+def test_an_address_on_one_device_is_owned_by_its_entry():
+    devices = [_new("madoka", identifiers={("daikin_madoka", ADDR)}), _new("other")]
+    assert owner_of_address(devices, ADDR.lower(), BT) == "madoka"
+
+
+def test_an_address_split_across_two_integrations_is_refused():
+    """The 2026.8 split: the same address on a device of each integration.
+    Reloading or pausing whichever the registry lists last is a guess."""
+    devices = [
+        _new("madoka", identifiers={("daikin_madoka", ADDR)}),
+        _new("bluesight", connections={(BT, ADDR)}),
+    ]
+    assert owner_of_address(devices, ADDR, BT) is None
+
+
+def test_two_devices_of_the_same_integration_still_have_one_owner():
+    devices = [
+        _new("madoka", identifiers={("daikin_madoka", ADDR)}),
+        _new("madoka", connections={(BT, ADDR)}),
+    ]
+    assert owner_of_address(devices, ADDR, BT) == "madoka"
+
+
+def test_an_ambiguous_older_device_makes_the_address_ambiguous():
+    devices = [_Old(["a", "b"], connections={(BT, ADDR)})]
+    assert owner_of_address(devices, ADDR, BT) is None
+
+
+def test_an_address_no_device_carries_has_no_owner():
+    assert owner_of_address([_new("e1")], ADDR, BT) is None

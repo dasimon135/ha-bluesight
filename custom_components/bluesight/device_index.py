@@ -391,3 +391,60 @@ def owner_entry(config_entries: Iterable[str], primary: str | None) -> str | Non
     if primary and primary in entries:
         return primary
     return entries[0] if len(entries) == 1 else None
+
+
+def ble_addresses(device: Any, bluetooth_connection: str) -> set[str]:
+    """The BLE addresses a registry device declares, normalized.
+
+    The same evidence :func:`build_device_index` takes for a peripheral: a
+    Bluetooth connection, or a MAC-shaped identifier. Never a network MAC,
+    which says nothing about a BLE peripheral.
+    """
+    found = {
+        normalize_address(value)
+        for kind, value in device.connections
+        if kind == bluetooth_connection and looks_like_mac(value)
+    }
+    found.update(
+        normalize_address(value)
+        for _domain, value in device.identifiers
+        if looks_like_mac(value)
+    )
+    return found
+
+
+def device_owner_entry(device: Any) -> str | None:
+    """The config entry one registry device belongs to, or None.
+
+    Home Assistant 2026.8 restricted a device to a single entry,
+    ``config_entry_id``; reading the older ``config_entries`` there is
+    deprecated, logs a warning and stops working in 2027.10, so it is only
+    read on a registry that has no ``config_entry_id`` at all. There a device
+    could carry several entries, and :func:`owner_entry` chooses among them.
+    """
+    if hasattr(device, "config_entry_id"):
+        return device.config_entry_id
+    return owner_entry(device.config_entries, device.primary_config_entry)
+
+
+def owner_of_address(
+    devices: Iterable[Any], address: str, bluetooth_connection: str
+) -> str | None:
+    """The one config entry that owns a BLE address, or None.
+
+    Every device declaring the address is asked, not the first one found.
+    Since Home Assistant 2026.8 split composite devices into one device per
+    integration, each keeping a copy of the connections, the same address can
+    sit on devices of two integrations, and picking one by registry order
+    would reload or pause a guess. Several owners, or one device whose own
+    owner cannot be told, is refused.
+    """
+    address = normalize_address(address)
+    owners: set[str | None] = {
+        device_owner_entry(device)
+        for device in devices
+        if address in ble_addresses(device, bluetooth_connection)
+    }
+    if len(owners) != 1 or None in owners:
+        return None
+    return owners.pop()

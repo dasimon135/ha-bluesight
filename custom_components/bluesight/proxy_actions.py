@@ -33,7 +33,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .action_ledger import ActionLedger
 from .const import DOMAIN
-from .device_index import owner_entry, restart_button
+from .device_index import ble_addresses, owner_of_address, restart_button
 from .model import normalize_address
 
 if TYPE_CHECKING:
@@ -105,13 +105,16 @@ def _owner(
     hass: HomeAssistant, coordinator: BlueSightCoordinator, address: str
 ) -> ConfigEntry:
     """The config entry that owns the device at ``address``; raises when it
-    cannot be told for certain, or when it is BlueSight itself."""
-    device_id = coordinator.device_id_for(address)
-    device = dr.async_get(hass).async_get(device_id) if device_id else None
-    entry_id = (
-        owner_entry(device.config_entries, device.primary_config_entry)
-        if device is not None
-        else None
+    cannot be told for certain, or when it is BlueSight itself.
+
+    Asked of every registry device declaring the address, not of the one the
+    snapshot's index happens to keep: see :func:`.device_index.owner_of_address`
+    for why one address can sit on devices of two integrations. A walk of the
+    whole registry, which is fine on a person's click and is never done on a
+    snapshot.
+    """
+    entry_id = owner_of_address(
+        dr.async_get(hass).devices.values(), address, dr.CONNECTION_BLUETOOTH
     )
     entry = hass.config_entries.async_get_entry(entry_id) if entry_id else None
     if entry is None:
@@ -121,20 +124,22 @@ def _owner(
     return entry
 
 
-def _entry_devices(hass: HomeAssistant, entry_id: str) -> list[str]:
-    return [
-        d.id
-        for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry_id)
-    ]
+def _entry_devices(hass: HomeAssistant, entry_id: str) -> list:
+    return dr.async_entries_for_config_entry(dr.async_get(hass), entry_id)
 
 
-def _entry_addresses(
-    hass: HomeAssistant, coordinator: BlueSightCoordinator, entry_id: str
-) -> list[str]:
-    """Every peripheral address of the entry's devices, as the detectors see
-    them: one integration can own several devices, and a pause or a reload
-    stops all of them."""
-    return coordinator.addresses_of_devices(_entry_devices(hass, entry_id))
+def _entry_addresses(hass: HomeAssistant, entry_id: str) -> list[str]:
+    """Every BLE address the entry's devices declare, sorted: one integration
+    can own several devices, and a pause or a reload stops all of them. Read
+    off the devices themselves, so an address the snapshot's index files
+    under another integration's device is still quieted."""
+    return sorted(
+        {
+            address
+            for device in _entry_devices(hass, entry_id)
+            for address in ble_addresses(device, dr.CONNECTION_BLUETOOTH)
+        }
+    )
 
 
 async def async_restart_proxy(
@@ -170,7 +175,7 @@ async def async_reload_owner(
         # A reload would set a paused integration up again behind the ledger's
         # back, leaving a pause on record for an integration that is running.
         raise refusal("owner_paused", owner=entry.title)
-    for a in _entry_addresses(hass, coordinator, entry.entry_id):
+    for a in _entry_addresses(hass, entry.entry_id):
         coordinator.ledger.record_reload(a)
     await hass.config_entries.async_reload(entry.entry_id)
     await coordinator.async_request_refresh()
@@ -193,7 +198,7 @@ async def async_pause_owner(
     entry = _owner(hass, coordinator, address)
     if coordinator.ledger.entry_paused(entry.entry_id):
         raise refusal("owner_paused", owner=entry.title)
-    addresses = _entry_addresses(hass, coordinator, entry.entry_id)
+    addresses = _entry_addresses(hass, entry.entry_id)
     coordinator.ledger.pause(entry.entry_id, addresses)
     # The storm that led here was the reason for the pause; left in the window
     # it would keep the incident, and its Repair offering a pause, open on a
