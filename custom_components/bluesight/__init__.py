@@ -196,19 +196,27 @@ def _shared_ledger(hass: HomeAssistant) -> ActionLedger:
     return data[DATA_LEDGER]
 
 
-async def async_remove_entry(
-    hass: HomeAssistant, entry: BlueSightConfigEntry
-) -> None:
-    """BlueSight is being deleted: end every pause it applied.
+async def _async_end_all_pauses(hass: HomeAssistant) -> None:
+    """End every pause BlueSight applied, and drop the ledger.
 
-    Only on removal. A reload or a disable keeps the ledger, and the pauses
-    with it, for the entry to find again when it is set up.
+    For when BlueSight stops for good rather than for a moment: deleted, or
+    disabled. Either way nothing is left to recall a pause or offer to end it,
+    and the paused integrations would stay down until Home Assistant restarts.
+    A plain reload keeps the ledger, and the pauses with it, for the entry to
+    find again when it is set up.
     """
     ledger = hass.data.get(DOMAIN, {}).pop(DATA_LEDGER, None)
     if ledger is not None:
         await proxy_actions.async_resume_all(hass, ledger)
     if not hass.data.get(DOMAIN):
         hass.data.pop(DOMAIN, None)
+
+
+async def async_remove_entry(
+    hass: HomeAssistant, entry: BlueSightConfigEntry
+) -> None:
+    """BlueSight is being deleted: end every pause it applied."""
+    await _async_end_all_pauses(hass)
 
 
 async def _async_setup_card(
@@ -351,4 +359,10 @@ async def async_unload_entry(
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.async_shutdown()
+    # Disabling sets `disabled_by` and then reloads, which unloads and does not
+    # set up again: this unload is the last thing BlueSight runs, so the pauses
+    # end here. An options edit or a plain reload has no `disabled_by` and
+    # keeps them.
+    if entry.disabled_by is not None:
+        await _async_end_all_pauses(hass)
     return unloaded
