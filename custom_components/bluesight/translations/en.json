@@ -50,6 +50,58 @@
           "description": "MAC address of the proxy to forget, as shown on its BlueSight device."
         }
       }
+    },
+    "restart_proxy": {
+      "name": "Restart proxy",
+      "description": "Press the restart button of a Bluetooth proxy. Every device it serves loses its connection while it reboots. Refused within 10 minutes of the last restart BlueSight asked for.",
+      "fields": {
+        "source": {
+          "name": "Source",
+          "description": "MAC address of the proxy, as shown on its BlueSight device."
+        },
+        "incident_key": {
+          "name": "Incident key",
+          "description": "Optional. The `key` of the incident this answers; if that incident has already resolved, nothing is done."
+        }
+      }
+    },
+    "reload_owner": {
+      "name": "Reload owner",
+      "description": "Reload the integration that owns a Bluetooth device.",
+      "fields": {
+        "address": {
+          "name": "Address",
+          "description": "MAC address of the Bluetooth device whose integration to act on."
+        },
+        "incident_key": {
+          "name": "Incident key",
+          "description": "Optional. The `key` of the incident this answers; if that incident has already resolved, nothing is done."
+        }
+      }
+    },
+    "pause_owner": {
+      "name": "Pause owner",
+      "description": "Unload the integration that owns a Bluetooth device, so it stops trying to connect. A Home Assistant restart resumes it.",
+      "fields": {
+        "address": {
+          "name": "Address",
+          "description": "MAC address of the Bluetooth device whose integration to act on."
+        },
+        "incident_key": {
+          "name": "Incident key",
+          "description": "Optional. The `key` of the incident this answers; if that incident has already resolved, nothing is done."
+        }
+      }
+    },
+    "resume_owner": {
+      "name": "Resume owner",
+      "description": "Load again an integration BlueSight paused.",
+      "fields": {
+        "address": {
+          "name": "Address",
+          "description": "MAC address of the Bluetooth device whose integration to act on."
+        }
+      }
     }
   },
   "issues": {
@@ -97,6 +149,35 @@
       "online": {
         "name": "Online"
       }
+    }
+  },
+  "exceptions": {
+    "incident_resolved": {
+      "message": "That incident is already resolved: nothing was done."
+    },
+    "proxy_unknown": {
+      "message": "No Home Assistant device is known for proxy {source}."
+    },
+    "no_restart_button": {
+      "message": "{proxy} has no single restart button BlueSight can press. Add `button: - platform: restart` to its ESPHome configuration."
+    },
+    "restart_cooldown": {
+      "message": "BlueSight restarted {proxy} less than 10 minutes ago. Try again in {minutes} min."
+    },
+    "owner_unknown": {
+      "message": "No single integration owns {address}, so there is nothing safe to reload or pause."
+    },
+    "owner_is_bluesight": {
+      "message": "{address} belongs to BlueSight itself."
+    },
+    "owner_paused": {
+      "message": "{owner} is paused. Resume it first."
+    },
+    "owner_not_paused": {
+      "message": "{owner} is not paused."
+    },
+    "pause_failed": {
+      "message": "{owner} could not be unloaded, so it is still running."
     }
   }
 }

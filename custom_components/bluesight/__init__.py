@@ -16,10 +16,23 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
 from homeassistant.core import CoreState, Event, HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.loader import async_get_integration
 
+from . import proxy_actions
 from .api import async_register_commands
-from .const import ATTR_SOURCE, DOMAIN, OPTION_DEFAULTS, SERVICE_FORGET_PROXY
+from .const import (
+    ATTR_ADDRESS,
+    ATTR_INCIDENT_KEY,
+    ATTR_SOURCE,
+    DOMAIN,
+    OPTION_DEFAULTS,
+    SERVICE_FORGET_PROXY,
+    SERVICE_PAUSE_OWNER,
+    SERVICE_RELOAD_OWNER,
+    SERVICE_RESTART_PROXY,
+    SERVICE_RESUME_OWNER,
+)
 from .coordinator import BlueSightCoordinator
 from .device_index import looks_like_mac, own_proxy_records
 from .events import IncidentEvents
@@ -32,6 +45,19 @@ from .rendering import Catalogue
 from .saturation_notice import SaturationIssues
 
 FORGET_PROXY_SCHEMA = vol.Schema({vol.Required(ATTR_SOURCE): cv.string})
+RESTART_PROXY_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_SOURCE): cv.string,
+        vol.Optional(ATTR_INCIDENT_KEY): cv.string,
+    }
+)
+OWNER_INCIDENT_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_ADDRESS): cv.string,
+        vol.Optional(ATTR_INCIDENT_KEY): cv.string,
+    }
+)
+RESUME_OWNER_SCHEMA = vol.Schema({vol.Required(ATTR_ADDRESS): cv.string})
 
 type BlueSightConfigEntry = ConfigEntry[BlueSightCoordinator]
 
@@ -189,6 +215,45 @@ def _async_register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(
         DOMAIN, SERVICE_FORGET_PROXY, _forget_proxy, schema=FORGET_PROXY_SCHEMA
     )
+
+    # The four actions that act on the network. Admin only: they restart
+    # hardware and unload other integrations, which no dashboard user should
+    # be able to do from a card they were merely shown. Every check and every
+    # refusal lives in `proxy_actions`; these only find the coordinator.
+    async def _restart_proxy(call: ServiceCall) -> None:
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+            await proxy_actions.async_restart_proxy(
+                hass, entry.runtime_data,
+                call.data[ATTR_SOURCE], call.data.get(ATTR_INCIDENT_KEY),
+            )
+
+    async def _reload_owner(call: ServiceCall) -> None:
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+            await proxy_actions.async_reload_owner(
+                hass, entry.runtime_data,
+                call.data[ATTR_ADDRESS], call.data.get(ATTR_INCIDENT_KEY),
+            )
+
+    async def _pause_owner(call: ServiceCall) -> None:
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+            await proxy_actions.async_pause_owner(
+                hass, entry.runtime_data,
+                call.data[ATTR_ADDRESS], call.data.get(ATTR_INCIDENT_KEY),
+            )
+
+    async def _resume_owner(call: ServiceCall) -> None:
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+            await proxy_actions.async_resume_owner(
+                hass, entry.runtime_data, call.data[ATTR_ADDRESS]
+            )
+
+    for name, handler, schema in (
+        (SERVICE_RESTART_PROXY, _restart_proxy, RESTART_PROXY_SCHEMA),
+        (SERVICE_RELOAD_OWNER, _reload_owner, OWNER_INCIDENT_SCHEMA),
+        (SERVICE_PAUSE_OWNER, _pause_owner, OWNER_INCIDENT_SCHEMA),
+        (SERVICE_RESUME_OWNER, _resume_owner, RESUME_OWNER_SCHEMA),
+    ):
+        async_register_admin_service(hass, DOMAIN, name, handler, schema)
 
 
 async def async_remove_config_entry_device(

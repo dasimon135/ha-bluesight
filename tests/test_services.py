@@ -1,0 +1,85 @@
+"""The four network actions: admin only, and wired to `proxy_actions`.
+
+Needs the ``hass`` fixture, so it runs on CI/Linux only (see
+``test_config_flow``). The acting itself is tested in ``test_proxy_actions``;
+here the actions are registered without setting the whole integration up, and
+`proxy_actions` is patched, so what is asserted is who may call them and what
+reaches the code that acts.
+"""
+from __future__ import annotations
+
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+pytest.importorskip("pytest_homeassistant_custom_component.plugins")
+
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.bluesight import _async_register_services
+from custom_components.bluesight.const import DOMAIN
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import Unauthorized
+
+SOURCE = "D0:CF:13:0F:05:5A"
+ADDR = "AA:BB:CC:DD:EE:01"
+
+#: action -> (its data, the proxy_actions function, the arguments it receives
+#: after hass and the coordinator).
+CALLS = {
+    "restart_proxy": (
+        {"source": SOURCE, "incident_key": "k"}, "async_restart_proxy", (SOURCE, "k"),
+    ),
+    "reload_owner": (
+        {"address": ADDR, "incident_key": "k"}, "async_reload_owner", (ADDR, "k"),
+    ),
+    "pause_owner": ({"address": ADDR}, "async_pause_owner", (ADDR, None)),
+    "resume_owner": ({"address": ADDR}, "async_resume_owner", (ADDR,)),
+}
+
+
+@pytest.fixture
+def coordinator(hass: HomeAssistant):
+    entry = MockConfigEntry(domain=DOMAIN, state=ConfigEntryState.LOADED)
+    entry.add_to_hass(hass)
+    entry.runtime_data = object()
+    _async_register_services(hass)
+    return entry.runtime_data
+
+
+@pytest.mark.parametrize("action", sorted(CALLS))
+async def test_a_non_admin_user_is_refused(
+    hass: HomeAssistant, coordinator, hass_read_only_user, action
+) -> None:
+    data, function, _ = CALLS[action]
+    with patch(
+        f"custom_components.bluesight.proxy_actions.{function}", AsyncMock()
+    ) as acted, pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN, action, data, blocking=True,
+            context=Context(user_id=hass_read_only_user.id),
+        )
+    acted.assert_not_awaited()
+
+
+@pytest.mark.parametrize("action", sorted(CALLS))
+async def test_an_admin_call_reaches_proxy_actions(
+    hass: HomeAssistant, coordinator, hass_admin_user, action
+) -> None:
+    data, function, args = CALLS[action]
+    with patch(
+        f"custom_components.bluesight.proxy_actions.{function}", AsyncMock()
+    ) as acted:
+        await hass.services.async_call(
+            DOMAIN, action, data, blocking=True,
+            context=Context(user_id=hass_admin_user.id),
+        )
+    acted.assert_awaited_once_with(hass, coordinator, *args)
+
+
+async def test_registering_twice_is_harmless(hass: HomeAssistant, coordinator) -> None:
+    """Setup registers on every load, and an options edit reloads the entry."""
+    _async_register_services(hass)
+    for action in (*CALLS, "forget_proxy"):
+        assert hass.services.has_service(DOMAIN, action)
