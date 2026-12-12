@@ -356,3 +356,38 @@ def build_proxy_index(
         if source and device_id:
             index[normalize_address(source)] = device_id
     return index
+
+
+def restart_button(entities: Iterable[tuple[str, str | None, str, str]]) -> str | None:
+    """The one plain restart button among a proxy's entities, or None.
+
+    ``entities`` are ``(entity_id, device_class, name, unique_id)`` of the
+    proxy device's enabled entities, ``device_class`` being the user's override
+    or else the original. ESPHome gives ``safe_mode`` and ``factory_reset``
+    buttons the same ``restart`` class as the plain restart, and a factory
+    reset wipes the proxy's bonds, so those are excluded by name; and anything
+    but exactly one candidate is refused, never guessed.
+    """
+    candidates = [
+        entity_id
+        for entity_id, device_class, name, unique_id in entities
+        if entity_id.startswith("button.")
+        and device_class == "restart"
+        and not any(
+            word in f"{name} {unique_id}".lower() for word in ("safe", "factory")
+        )
+    ]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def owner_entry(config_entries: Iterable[str], primary: str | None) -> str | None:
+    """The config entry that owns a device, or None if it cannot be told.
+
+    The registry's ``primary_config_entry`` when it has one; otherwise the only
+    entry, if there is only one. Two entries and no primary is ambiguous, and
+    reloading or pausing the wrong integration is worse than refusing.
+    """
+    entries = sorted(config_entries)
+    if primary and primary in entries:
+        return primary
+    return entries[0] if len(entries) == 1 else None
