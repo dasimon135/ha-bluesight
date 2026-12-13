@@ -1,23 +1,40 @@
-# [Intégration] BlueSight — voir ce qui bloque vraiment vos proxys Bluetooth
+# [Intégration] BlueSight : voir ce qui bloque vraiment vos proxys Bluetooth
 
-> **Corps du fil en ligne, à jour pour la v0.6.5.**
+> **Le premier message du fil en ligne, tel qu'il était le 2026-12-13 (v0.13.0).**
 >
-> Le fil est déjà publié et ceci en est le premier message :
 > https://forum.hacf.fr/t/integration-bluesight-voir-ce-qui-bloque-vraiment-vos-proxys-bluetooth/83183
-> Mettez-le à jour en **éditant ce message**, pas en ouvrant un nouveau fil : un
-> lecteur arrive sur le premier message, donc une correction postée en réponse
-> est une correction que presque personne ne lit.
 >
-> Capture à joindre : `images/card_fr.png`. Discourse veut un envoi de
-> fichier, pas un lien — glissez-le dans l'éditeur.
+> Mettez-le à jour en **éditant ce message**, pas en répondant : un lecteur
+> arrive sur le premier message, donc une correction postée en réponse est une
+> correction que presque personne ne lit. Recopiez ici toute modification
+> faite là-bas, et inversement.
+>
+> Le snippet ESPHome épingle une version : il doit nommer la version publiée
+> (`tests/test_docs_pins.py` le vérifie ici, pas sur le forum).
+>
+> La capture est un envoi Discourse (`upload://`), pas un lien : pour la
+> remplacer, glissez `images/card_fr.png` dans l'éditeur.
 >
 > La version anglaise est dans `post-community.md`.
+
+---
+
+> ### 📍 Nouveautés et support : sur GitHub
+>
+> Je maintiens cette intégration seul et bénévolement, alors tout est suivi au même endroit : **[signaler un bug ou poser une question](https://github.com/dasimon135/ha-bluesight/issues/new/choose)**.
+>
+> Les nouvelles versions n'ont plus besoin d'être annoncées ici : **HACS vous les propose**, notes de version comprises. Sinon, flux RSS `https://github.com/dasimon135/ha-bluesight/releases.atom`, ou **Watch → Releases** sur le dépôt.
+>
+> Ce fil reste ouvert pour l'entraide. Le [README](https://github.com/dasimon135/ha-bluesight#readme) fait foi et reste à jour — ce message, non.
 
 Bonjour à tous 👋
 
 Je partage une intégration custom que j'ai écrite pour un problème qui m'a fait perdre pas mal de temps, et sur lequel je n'ai trouvé aucun outil.
 
 Elle s'appelle `bluesight`.
+
+![image|503x500](upload://sJHj6UEi6DLpIW32IrZVlzbdpRh.png)
+
 
 ## Le problème
 
@@ -56,7 +73,7 @@ Concrètement vous obtenez :
 - un dump de diagnostic complet à joindre à un rapport de bug
 - une carte Lovelace qui dessine les places en pastilles, **nomme l'appareil qui occupe chacune**, et affiche le fil d'incidents
 
-**BlueSight ne touche à rien.** Il ne libère pas une place, ne casse pas un appairage, ne reflashe rien. Il observe et il vous dit quoi faire. 🔍
+**La détection ne touche à rien.** BlueSight ne libère jamais une place directement, ne casse pas un appairage, ne reflashe rien. Depuis la 0.13.0, il peut redémarrer un proxy bloqué, ou recharger ou mettre en pause l'intégration d'un appareil qui s'emballe, mais seulement quand vous le demandez : depuis les Réparations, la carte ou une notification sur le téléphone. Jamais tout seul. 🔍
 
 ## Optionnel : de la mesure au lieu d'une estimation
 
@@ -105,7 +122,9 @@ L'interface et les notifications suivent votre langue ; l'anglais et le françai
 
 ## Installation
 
-Via HACS : l'intégration est dans le magasin par défaut, il n'y a donc aucun dépôt personnalisé à ajouter. Ouvrez HACS, cherchez **BlueSight**, téléchargez-la.
+Via HACS, en ajoutant le dépôt comme dépôt personnalisé de type `Integration` :
+
+`https://github.com/dasimon135/ha-bluesight`
 
 Puis redémarrage, et Paramètres → Appareils et services → Ajouter une intégration → BlueSight.
 
@@ -117,13 +136,13 @@ Autant être honnête sur les limites :
 
 - **La détection de tempête reste une estimation sur tout proxy qui ne la mesure pas.** Avec les seules données de HA, aucun compteur SMP brut n'existe, donc je déduis un échec de la seule chose observable : une place rendue alors que l'appareil est indisponible. Un cycle de mesure normal rend aussi sa place, mais laisse ses entités disponibles, donc il n'est pas compté. Bon signal d'alerte, pas un décompte exact. Le composant optionnel le remplace par un vrai comptage — proxy par proxy, donc sur une flotte mixte l'estimation reste active sur chaque nœud non équipé.
 - **Les slots fantômes sont jugés sur l'état des entités pour les appareils que HA connaît, et seulement là où un proxy le mesure pour les autres.** Une place prise par un périphérique que HA ne suit pas est considérée comme vivante plutôt que signalée — volontairement, parce que l'autre signal possible (la présence d'annonces) déclencherait un faux positif sur toute connexion permanente saine. Là où un proxy fait tourner le composant, le silence devient mesurable — mais un silence mesuré n'est pas une preuve non plus : un lien légitimement calme ressemble exactement à un lien bloqué. C'est pour ça que le seuil d'inactivité est un réglage avec un plancher, et pas une constante.
-- **C'est en lecture seule**, volontairement. La remédiation guidée, c'est pour plus tard — voir ci-dessous.
+- **Rien ne part tout seul**, volontairement. Les actions de la 0.13.0 attendent toujours que quelqu'un les demande. Libérer une place précise ou réappairer reste hors de portée.
 
 ## La suite
 
 Le composant ESPHome optionnel était l'étape d'après annoncée, et il est sorti en 0.6.0. Deux éléments de son esquisse ne sont pas passés : les compteurs de refus de connexion, toujours possibles, et la RAM Bluetooth, qui relève de la santé du nœud plutôt que de la couche connexion et qu'ESPHome expose déjà tout seul.
 
-Ensuite vient la remédiation guidée — « libérer cette place », réappairage assisté. Je ne la commence **volontairement pas** encore. Elle agit sur votre pile Bluetooth en se fiant à un verdict, et les deux faux positifs racontés plus haut sont arrivés en une seule semaine sur la seule flotte que je peux tester. Ce socle doit être juste sur les installations des autres avant qu'on laisse quoi que ce soit agir dessus.
+Ensuite venait la remédiation guidée. La 0.13.0 en livre la partie simple : redémarrer un proxy, recharger ou mettre en pause l'intégration d'un appareil, toujours à votre demande. Le reste (« libérer cette place », réappairage assisté) attend : il agit plus finement sur votre pile Bluetooth en se fiant à un verdict, et ce socle doit d'abord être juste sur les installations des autres.
 
 ## Retours bienvenus
 
