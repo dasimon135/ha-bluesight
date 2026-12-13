@@ -9,6 +9,8 @@ hangs everything else off it: the notifications, the card, the two platforms.
 """
 from __future__ import annotations
 
+import time
+
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
@@ -16,22 +18,50 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
 from homeassistant.core import CoreState, Event, HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
-from homeassistant.loader import async_get_integration
+from homeassistant.helpers.service import async_register_admin_service
 
+from . import proxy_actions
+from .action_ledger import ActionLedger
 from .api import async_register_commands
-from .const import ATTR_SOURCE, DOMAIN, OPTION_DEFAULTS, SERVICE_FORGET_PROXY
+from .const import (
+    ATTR_ADDRESS,
+    ATTR_INCIDENT_KEY,
+    ATTR_SOURCE,
+    DATA_LEDGER,
+    DOMAIN,
+    OPTION_DEFAULTS,
+    SERVICE_FORGET_PROXY,
+    SERVICE_PAUSE_OWNER,
+    SERVICE_RELOAD_OWNER,
+    SERVICE_RESTART_PROXY,
+    SERVICE_RESUME_OWNER,
+)
 from .coordinator import BlueSightCoordinator
 from .device_index import looks_like_mac, own_proxy_records
 from .events import IncidentEvents
-from .frontend import JSModuleRegistration
+from .frontend import JSModuleRegistration, card_fingerprint
 from .locale import read_catalogues
 from .model import normalize_address
 from .notify import NotificationManager
 from .proxy_retirement import RetirementIssues, async_retire_proxy
+from .remedy_issues import RemedyIssues, remedy_offers, remedy_placeholders
 from .rendering import Catalogue
 from .saturation_notice import SaturationIssues
 
 FORGET_PROXY_SCHEMA = vol.Schema({vol.Required(ATTR_SOURCE): cv.string})
+RESTART_PROXY_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_SOURCE): cv.string,
+        vol.Optional(ATTR_INCIDENT_KEY): cv.string,
+    }
+)
+OWNER_INCIDENT_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_ADDRESS): cv.string,
+        vol.Optional(ATTR_INCIDENT_KEY): cv.string,
+    }
+)
+RESUME_OWNER_SCHEMA = vol.Schema({vol.Required(ATTR_ADDRESS): cv.string})
 
 type BlueSightConfigEntry = ConfigEntry[BlueSightCoordinator]
 
@@ -60,6 +90,7 @@ async def async_setup_entry(
         config_entry=entry,
         **{name: opts[name] for name in OPTION_DEFAULTS},
         catalogue=catalogue,
+        ledger=_shared_ledger(hass),
     )
     # "Seen online once, remembered for good" has to outlive the process: the
     # proxies this integration has a device for are the ones it has seen.
@@ -95,6 +126,13 @@ async def async_setup_entry(
     # And, for a proxy that spends half the day with no free slot, a Repair
     # saying so -- not an incident: see `saturation_notice`.
     saturations = SaturationIssues(hass)
+    # And, for an incident BlueSight can clear itself, a Repair offering the
+    # fix; and for an integration it paused, one recalling the pause.
+    remedies = RemedyIssues(hass)
+
+    def _owner_title(entry_id: str) -> str:
+        owner = hass.config_entries.async_get_entry(entry_id)
+        return owner.title if owner is not None else entry_id
     # Read back by diagnostics, which must be able to say which incidents an
     # automation has been told are open.
     coordinator.incident_events = events
@@ -102,7 +140,14 @@ async def async_setup_entry(
     @callback
     def _publish_incidents() -> None:
         data = coordinator.data
-        manager.async_update(data.incidents)
+        # Once, for both the Repairs and the notifications that point to them.
+        offers = remedy_offers(
+            data.incidents,
+            lambda incident, remedy: remedy_placeholders(
+                hass, coordinator, incident, remedy
+            ),
+        )
+        manager.async_update(data.incidents, offers.keys())
         events.async_update(
             data.incidents, data.device_names, data.proxy_display_names
         )
@@ -114,12 +159,16 @@ async def async_setup_entry(
         saturations.async_update(
             coordinator.saturation_readings(), data.proxy_display_names
         )
+        remedies.async_update(
+            offers, coordinator.ledger.paused_entries(), _owner_title
+        )
 
     _publish_incidents()
     entry.async_on_unload(manager.async_shutdown)
     entry.async_on_unload(events.async_shutdown)
     entry.async_on_unload(retirements.async_shutdown)
     entry.async_on_unload(saturations.async_shutdown)
+    entry.async_on_unload(remedies.async_shutdown)
     entry.async_on_unload(coordinator.async_add_listener(_publish_incidents))
 
     # Reload the entry when the user edits options so new tunables take effect.
@@ -129,6 +178,44 @@ async def async_setup_entry(
     await _async_setup_card(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
+
+
+def _shared_ledger(hass: HomeAssistant) -> ActionLedger:
+    """The one ledger of what BlueSight did, kept outside the config entry.
+
+    An options edit reloads the entry and builds a new coordinator. Had the
+    ledger gone with the old one, an integration paused at that moment would
+    stay unloaded with nothing left to recall the pause or end it. Memory only
+    all the same: a Home Assistant restart loads every entry again, which ends
+    every pause, so an empty ledger is then the right one.
+    """
+    data = hass.data.setdefault(DOMAIN, {})
+    if DATA_LEDGER not in data:
+        data[DATA_LEDGER] = ActionLedger(time.monotonic)
+    return data[DATA_LEDGER]
+
+
+async def _async_end_all_pauses(hass: HomeAssistant) -> None:
+    """End every pause BlueSight applied, and drop the ledger.
+
+    For when BlueSight stops for good rather than for a moment: deleted, or
+    disabled. Either way nothing is left to recall a pause or offer to end it,
+    and the paused integrations would stay down until Home Assistant restarts.
+    A plain reload keeps the ledger, and the pauses with it, for the entry to
+    find again when it is set up.
+    """
+    ledger = hass.data.get(DOMAIN, {}).pop(DATA_LEDGER, None)
+    if ledger is not None:
+        await proxy_actions.async_resume_all(hass, ledger)
+    if not hass.data.get(DOMAIN):
+        hass.data.pop(DOMAIN, None)
+
+
+async def async_remove_entry(
+    hass: HomeAssistant, entry: BlueSightConfigEntry
+) -> None:
+    """BlueSight is being deleted: end every pause it applied."""
+    await _async_end_all_pauses(hass)
 
 
 async def _async_setup_card(
@@ -143,10 +230,11 @@ async def _async_setup_card(
     for that to serve the file too would leave the dashboard rendering
     "Custom element doesn't exist" in the meantime.
     """
-    # The version comes from the loaded integration rather than a constant, so
-    # the cache-busting URL cannot drift from manifest.json.
-    integration = await async_get_integration(hass, DOMAIN)
-    registration = JSModuleRegistration(hass, str(integration.version))
+    # The cache key is a digest of the card file, not the version: the file is
+    # served with 31 days of max-age, and a deploy that changed the card under
+    # an unchanged version kept browsers on the old one. See `card_fingerprint`.
+    fingerprint = await hass.async_add_executor_job(card_fingerprint)
+    registration = JSModuleRegistration(hass, fingerprint)
     await registration.async_register_path()
 
     if hass.state is CoreState.running:
@@ -190,6 +278,45 @@ def _async_register_services(hass: HomeAssistant) -> None:
         DOMAIN, SERVICE_FORGET_PROXY, _forget_proxy, schema=FORGET_PROXY_SCHEMA
     )
 
+    # The four actions that act on the network. Admin only: they restart
+    # hardware and unload other integrations, which no dashboard user should
+    # be able to do from a card they were merely shown. Every check and every
+    # refusal lives in `proxy_actions`; these only find the coordinator.
+    async def _restart_proxy(call: ServiceCall) -> None:
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+            await proxy_actions.async_restart_proxy(
+                hass, entry.runtime_data,
+                call.data[ATTR_SOURCE], call.data.get(ATTR_INCIDENT_KEY),
+            )
+
+    async def _reload_owner(call: ServiceCall) -> None:
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+            await proxy_actions.async_reload_owner(
+                hass, entry.runtime_data,
+                call.data[ATTR_ADDRESS], call.data.get(ATTR_INCIDENT_KEY),
+            )
+
+    async def _pause_owner(call: ServiceCall) -> None:
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+            await proxy_actions.async_pause_owner(
+                hass, entry.runtime_data,
+                call.data[ATTR_ADDRESS], call.data.get(ATTR_INCIDENT_KEY),
+            )
+
+    async def _resume_owner(call: ServiceCall) -> None:
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+            await proxy_actions.async_resume_owner(
+                hass, entry.runtime_data, call.data[ATTR_ADDRESS]
+            )
+
+    for name, handler, schema in (
+        (SERVICE_RESTART_PROXY, _restart_proxy, RESTART_PROXY_SCHEMA),
+        (SERVICE_RELOAD_OWNER, _reload_owner, OWNER_INCIDENT_SCHEMA),
+        (SERVICE_PAUSE_OWNER, _pause_owner, OWNER_INCIDENT_SCHEMA),
+        (SERVICE_RESUME_OWNER, _resume_owner, RESUME_OWNER_SCHEMA),
+    ):
+        async_register_admin_service(hass, DOMAIN, name, handler, schema)
+
 
 async def async_remove_config_entry_device(
     hass: HomeAssistant, entry: BlueSightConfigEntry, device: dr.DeviceEntry
@@ -232,4 +359,10 @@ async def async_unload_entry(
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.async_shutdown()
+    # Disabling sets `disabled_by` and then reloads, which unloads and does not
+    # set up again: this unload is the last thing BlueSight runs, so the pauses
+    # end here. An options edit or a plain reload has no `disabled_by` and
+    # keeps them.
+    if entry.disabled_by is not None:
+        await _async_end_all_pauses(hass)
     return unloaded

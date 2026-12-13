@@ -114,3 +114,53 @@ def test_the_answer_is_plain_json() -> None:
         _hass(_coordinator(history)), connection, {"id": 1, "address": DEV}
     )
     json.dumps(connection.result[1])
+
+
+# --- what the card may offer -------------------------------------------------
+
+
+def _asked(monkeypatch, msg, *, admin=True, coordinator=object()):
+    monkeypatch.setattr(
+        api.proxy_actions, "describe_proxy",
+        lambda hass, c, source: {"restart": True, "reason": "", "devices": 2, "of": source},
+    )
+    monkeypatch.setattr(
+        api.proxy_actions, "describe_device",
+        lambda hass, c, address: {"owner": "Madoka", "paused": False, "devices": 1,
+                                  "reason": "", "of": address},
+    )
+    connection = _Connection()
+    connection.user = SimpleNamespace(is_admin=admin)
+    api.ws_actions(_hass(coordinator), connection, {"id": 3, **msg})
+    return connection
+
+
+def test_actions_is_named_for_the_integration() -> None:
+    assert api.ACTIONS_COMMAND == "bluesight/actions"
+
+
+def test_a_proxy_is_described_by_its_source(monkeypatch) -> None:
+    connection = _asked(monkeypatch, {"source": "D0:CF:13:0F:05:5A"})
+    assert connection.result == (
+        3, {"restart": True, "reason": "", "devices": 2, "of": "D0:CF:13:0F:05:5A",
+            "admin": True},
+    )
+
+
+def test_a_device_is_described_by_its_address_and_says_who_asks(monkeypatch) -> None:
+    connection = _asked(monkeypatch, {"address": DEV}, admin=False)
+    msg_id, result = connection.result
+    assert result["owner"] == "Madoka"
+    assert result["of"] == DEV
+    assert result["admin"] is False
+
+
+def test_asking_about_nothing_is_an_error(monkeypatch) -> None:
+    connection = _asked(monkeypatch, {})
+    assert connection.result is None
+    assert connection.error[1] == "invalid_format"
+
+
+def test_actions_without_a_running_integration_says_so(monkeypatch) -> None:
+    connection = _asked(monkeypatch, {"address": DEV}, coordinator=None)
+    assert connection.error[1] == "not_loaded"

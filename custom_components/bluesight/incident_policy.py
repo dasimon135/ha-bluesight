@@ -10,8 +10,9 @@ language. The thin HA glue in :mod:`.notify` only calls into these.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
-from .const import DOMAIN
+from .const import DOMAIN, SERVICE_PAUSE_OWNER, SERVICE_RESTART_PROXY
 from .model import Incident, IncidentKind, ProxyHealth, normalize_address
 from .rendering import Catalogue, plural_count, render
 
@@ -155,7 +156,13 @@ def event_payload(
     Without this an automation notifying on ``opened`` would notify again each
     time for a fault that never stopped, and nothing from the outside tells the
     two apart.
+
+    ``remedy`` and ``remedy_target`` name the action BlueSight would offer for
+    this incident and what it acts on (see :func:`remedy_for`), so a phone
+    automation can offer the same button the Repair does without deciding
+    anything itself. Both are ``""`` when there is nothing safe to offer.
     """
+    remedy = remedy_for(incident)
     return {
         "action": action,
         "kind": incident.kind.value,
@@ -167,6 +174,8 @@ def event_payload(
         "evidence": incident.evidence,
         "key": incident.key,
         "initial": initial,
+        "remedy": remedy.action if remedy else "",
+        "remedy_target": remedy.target if remedy else "",
     }
 
 
@@ -262,7 +271,7 @@ _UNKNOWN_COUNT = 0
 
 
 def notification_content(
-    incident: Incident, catalogue: Catalogue
+    incident: Incident, catalogue: Catalogue, repair_offered: bool = False
 ) -> tuple[str, str]:
     """Build an actionable ``(title, message)`` pair for one incident.
 
@@ -289,6 +298,12 @@ def notification_content(
     without its catalogue strings — degrades to the generic ``notify.unknown.*``
     wording rather than raising: this runs inside the coordinator's update
     callback, where an exception would take the snapshot down.
+
+    ``repair_offered`` appends one line pointing to Settings > Repairs. The
+    caller decides it from :func:`.remedy_issues.remedy_offers`, the same call
+    that raises the Repair, and not from :func:`remedy_for` alone: a proxy with
+    no restart button has a remedy and no Repair, and the line must never
+    point to one that is not there.
     """
     params: dict[str, str] = {"address": incident.address}
     name = _NOTIFY_VARIANTS.get(incident.detail_key, "") or str(
@@ -318,6 +333,8 @@ def notification_content(
     message = render(
         f"notify.{name}.message", params, catalogue, count=count
     )
+    if repair_offered:
+        message += "\n\n" + render("notify.remedy_hint", {}, catalogue)
     return title, message
 
 
@@ -329,5 +346,54 @@ def notification_id_for_key(key: str) -> str:
     deterministic, so the id built at create time matches the one built at
     dismiss time for the same key (dismiss silently no-ops otherwise).
     """
-    slug = "".join(c if c.isalnum() else "_" for c in key)
-    return f"{DOMAIN}_{slug}"
+    return f"{DOMAIN}_{key_slug(key)}"
+
+
+def key_slug(key: str) -> str:
+    """An incident key with every non-alphanumeric character mapped to ``_``.
+
+    Shared by the notification id and the remedy Repair's issue id, so the two
+    ids of one incident are derived the same way and stay recognisably alike.
+    """
+    return "".join(c if c.isalnum() else "_" for c in key)
+
+
+@dataclass(frozen=True, slots=True)
+class Remedy:
+    """An action that clears an incident, and what it acts on.
+
+    ``target`` is a proxy source for ``restart_proxy`` and a device address for
+    ``pause_owner``, normalized either way.
+    """
+
+    action: str
+    target: str
+
+
+def remedy_for(incident: Incident) -> Remedy | None:
+    """The one action BlueSight offers for ``incident``, or None.
+
+    Every surface asks this and none decides on its own. The mapping, and why:
+
+    * ``GHOST_SLOT``, ``DEADLOCK``: the slot is stuck on a proxy and a restart
+      is the only public way to free it. A deadlock names two proxies; the
+      first in sorted order is restarted, so two surfaces offer the same one.
+    * ``PROXY_STALLED``: the proxy itself has stopped hearing anything.
+    * ``STORM``: pause the owner. Never reload it: a reload starts new pairing
+      attempts and keeps a thermostat that is refusing them blocked.
+    * ``BOND_LOST``: the cure is a re-pair through one proxy, which only the
+      owning integration can run. Nothing to press.
+    * ``PROXY_OFFLINE``: the proxy cannot hear a restart.
+    * ``PROXY_REBOOT_STORM``: restarts are the symptom.
+    """
+    kind = incident.kind
+    if kind in (IncidentKind.GHOST_SLOT, IncidentKind.DEADLOCK):
+        if not incident.sources:
+            return None
+        source = sorted(normalize_address(s) for s in incident.sources)[0]
+        return Remedy(SERVICE_RESTART_PROXY, source)
+    if kind is IncidentKind.PROXY_STALLED:
+        return Remedy(SERVICE_RESTART_PROXY, normalize_address(incident.address))
+    if kind is IncidentKind.STORM:
+        return Remedy(SERVICE_PAUSE_OWNER, normalize_address(incident.address))
+    return None

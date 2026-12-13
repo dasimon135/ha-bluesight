@@ -75,3 +75,14 @@ def test_unknown_address_does_not_create_a_key():
     w = _window(now)
     assert w.count_by_source("AA:BB:CC:DD:EE:FF") == {}
     assert len(w._events) == 0
+
+
+def test_forget_drops_an_address_and_its_events():
+    clock = [0.0]
+    window = FailureWindow(300, 3, clock=lambda: clock[0])
+    for _ in range(5):
+        window.record("AA")
+    window.forget("AA")
+    assert window.count("AA") == 0
+    assert "AA" not in window.addresses()
+    window.forget("never-seen")  # must not raise

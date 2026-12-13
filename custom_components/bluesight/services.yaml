@@ -5,3 +5,50 @@ forget_proxy:
       example: "AA:BB:CC:DD:EE:FF"
       selector:
         text:
+
+restart_proxy:
+  fields:
+    source:
+      required: true
+      example: "D0:CF:13:0F:05:5A"
+      selector:
+        text:
+    incident_key:
+      required: false
+      example: "ghost_slot:AA:BB:CC:DD:EE:01:D0:CF:13:0F:05:5A"
+      selector:
+        text:
+
+reload_owner:
+  fields:
+    address:
+      required: true
+      example: "AA:BB:CC:DD:EE:01"
+      selector:
+        text:
+    incident_key:
+      required: false
+      example: "storm:AA:BB:CC:DD:EE:01:"
+      selector:
+        text:
+
+pause_owner:
+  fields:
+    address:
+      required: true
+      example: "AA:BB:CC:DD:EE:01"
+      selector:
+        text:
+    incident_key:
+      required: false
+      example: "storm:AA:BB:CC:DD:EE:01:"
+      selector:
+        text:
+
+resume_owner:
+  fields:
+    address:
+      required: true
+      example: "AA:BB:CC:DD:EE:01"
+      selector:
+        text:

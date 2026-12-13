@@ -356,3 +356,114 @@ def build_proxy_index(
         if source and device_id:
             index[normalize_address(source)] = device_id
     return index
+
+
+def restart_button(entities: Iterable[tuple[str, str | None, str, str]]) -> str | None:
+    """The one plain restart button among a proxy's entities, or None.
+
+    ``entities`` are ``(entity_id, device_class, name, unique_id)`` of the
+    proxy device's enabled entities, ``device_class`` being the user's override
+    or else the original. ESPHome gives ``safe_mode`` and ``factory_reset``
+    buttons the same ``restart`` class as the plain restart, and a factory
+    reset wipes the proxy's bonds, so those are excluded by name; and anything
+    but exactly one candidate is refused, never guessed.
+    """
+    candidates = [
+        entity_id
+        for entity_id, device_class, name, unique_id in entities
+        if entity_id.startswith("button.")
+        and device_class == "restart"
+        and not any(
+            word in f"{name} {unique_id}".lower() for word in ("safe", "factory")
+        )
+    ]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def owner_entry(config_entries: Iterable[str], primary: str | None) -> str | None:
+    """The config entry that owns a device, or None if it cannot be told.
+
+    The registry's ``primary_config_entry`` when it has one; otherwise the only
+    entry, if there is only one. Two entries and no primary is ambiguous, and
+    reloading or pausing the wrong integration is worse than refusing.
+    """
+    entries = sorted(config_entries)
+    if primary and primary in entries:
+        return primary
+    return entries[0] if len(entries) == 1 else None
+
+
+def ble_addresses(device: Any, bluetooth_connection: str) -> set[str]:
+    """The BLE addresses a registry device declares, normalized.
+
+    The same evidence :func:`build_device_index` takes for a peripheral: a
+    Bluetooth connection, or a MAC-shaped identifier. Never a network MAC,
+    which says nothing about a BLE peripheral.
+    """
+    found = {
+        normalize_address(value)
+        for kind, value in device.connections
+        if kind == bluetooth_connection and looks_like_mac(value)
+    }
+    found.update(
+        normalize_address(value)
+        for _domain, value in device.identifiers
+        if looks_like_mac(value)
+    )
+    return found
+
+
+def device_owner_entry(device: Any) -> str | None:
+    """The config entry one registry device belongs to, or None.
+
+    Home Assistant 2026.8 restricted a device to a single entry,
+    ``config_entry_id``; reading the older ``config_entries`` there is
+    deprecated, logs a warning and stops working in 2027.10, so it is only
+    read on a registry that has no ``config_entry_id`` at all. There a device
+    could carry several entries, and :func:`owner_entry` chooses among them.
+    """
+    if hasattr(device, "config_entry_id"):
+        return device.config_entry_id
+    return owner_entry(device.config_entries, device.primary_config_entry)
+
+
+def owner_of_address(
+    devices: Iterable[Any], address: str, bluetooth_connection: str
+) -> str | None:
+    """The one config entry that owns a BLE address, or None.
+
+    Every device declaring the address is asked, not the first one found.
+    Since Home Assistant 2026.8 split composite devices into one device per
+    integration, each keeping a copy of the connections, the same address can
+    sit on devices of two integrations, and picking one by registry order
+    would reload or pause a guess. Several owners, or one device whose own
+    owner cannot be told, is refused.
+    """
+    address = normalize_address(address)
+    owners: set[str | None] = {
+        device_owner_entry(device)
+        for device in devices
+        if address in ble_addresses(device, bluetooth_connection)
+    }
+    if len(owners) != 1 or None in owners:
+        return None
+    return owners.pop()
+
+
+def registry_devices(registry: Any) -> list[Any]:
+    """Every device entry, on either side of Home Assistant's registry change.
+
+    Newer cores iterate ``registry.devices`` as the entries themselves and
+    deprecate its mapping methods (a logged warning now, removal in 2027.9).
+    Older ones -- still within what this integration supports -- expose a
+    mapping, which iterates as *ids*. Iterating is the one form both accept;
+    the lookup below only ever runs on a core where it is not deprecated.
+
+    Here rather than in the coordinator because :mod:`.proxy_actions` walks the
+    registry too, and the coordinator imports that module.
+    """
+    devices = registry.devices
+    items = list(devices)
+    if items and isinstance(items[0], str):
+        return [devices[device_id] for device_id in items]
+    return items

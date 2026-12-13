@@ -1,0 +1,158 @@
+blueprint:
+  name: BlueSight incident on your phone, with its fix
+  description: >-
+    Sends a notification to a phone running the Home Assistant Companion app
+    when BlueSight opens an incident. When BlueSight has a fix for it, the
+    notification carries a button.
+
+
+    A ghost slot, a deadlock or a stalled proxy gets **Restart proxy**: one tap
+    presses that proxy's restart button. BlueSight refuses the restart if the
+    incident has already resolved by the time you tap, or if it restarted that
+    proxy less than 10 minutes ago.
+
+
+    A pairing storm gets **Open Repairs** instead. Its fix pauses the
+    integration that owns the device, which can stop other devices too, so it
+    is confirmed in Settings > Repairs where they are listed, never from a
+    phone in one tap.
+
+
+    Incidents already open when Home Assistant starts are not sent again, and an
+    incident that resolves within the hold-off is not sent at all.
+  domain: automation
+  source_url: https://github.com/dasimon135/ha-bluesight/blob/main/blueprints/automation/bluesight/incident_actionable.yaml
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    notify_device:
+      name: Phone
+      description: The phone to notify, as the Companion app registered it.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    kinds:
+      name: Incidents
+      description: >-
+        Which incidents to send. By default, the ones BlueSight has a fix for.
+      default:
+        - ghost_slot
+        - deadlock
+        - proxy_stalled
+        - storm
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Ghost slot
+              value: ghost_slot
+            - label: Deadlock
+              value: deadlock
+            - label: Proxy stalled
+              value: proxy_stalled
+            - label: Pairing storm
+              value: storm
+            - label: Missing pairing key
+              value: bond_lost
+            - label: Proxy offline
+              value: proxy_offline
+            - label: Proxy reboot storm
+              value: proxy_reboot_storm
+    hold_off:
+      name: Hold-off
+      description: >-
+        How long an incident must stay open before it is sent. A slot can look
+        stuck for a few seconds and clear by itself; a button for an incident
+        that is already gone only teaches you to ignore the button. 0 sends at
+        once.
+      default: 120
+      selector:
+        number:
+          min: 0
+          max: 900
+          step: 10
+          unit_of_measurement: s
+          mode: box
+
+# Several incidents can open together, and each waits up to an hour for its
+# own button.
+mode: parallel
+max: 10
+
+triggers:
+  - trigger: event
+    event_type: bluesight_incident
+    event_data:
+      action: opened
+      initial: false
+
+variables:
+  kinds: !input kinds
+  hold_off: !input hold_off
+  incident_key: "{{ trigger.event.data.key }}"
+  remedy: "{{ trigger.event.data.remedy }}"
+  # One id per incident, so a tap answers only the notification it is on.
+  action_id: "BLUESIGHT_{{ trigger.event.data.key | regex_replace('[^A-Za-z0-9]', '_') }}"
+  notification_actions: >-
+    {% if remedy == 'restart_proxy' %}
+    {{ [{'action': action_id, 'title': 'Restart proxy'}] }}
+    {% elif remedy == 'pause_owner' %}
+    {{ [{'action': 'URI', 'title': 'Open Repairs', 'uri': '/config/repairs'}] }}
+    {% else %}
+    {{ [] }}
+    {% endif %}
+
+conditions:
+  - condition: template
+    value_template: "{{ trigger.event.data.kind in kinds }}"
+
+actions:
+  # Wait for this very incident to resolve before sending anything. Keyed on
+  # the incident, so another one resolving meanwhile changes nothing.
+  - if:
+      - condition: template
+        value_template: "{{ hold_off | int(0) > 0 }}"
+    then:
+      - wait_for_trigger:
+          - trigger: event
+            event_type: bluesight_incident
+            event_data:
+              action: resolved
+              key: "{{ incident_key }}"
+        timeout: "{{ hold_off | int(0) }}"
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: "{{ wait.trigger is not none }}"
+        then:
+          - stop: Resolved within the hold-off, nothing to send.
+  - domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: "BlueSight: {{ trigger.event.data.kind | replace('_', ' ') }}"
+    message: >-
+      {{ trigger.event.data.device_name or trigger.event.data.address }}:
+      {{ trigger.event.data.detail }}
+    data:
+      tag: "{{ action_id }}"
+      actions: "{{ notification_actions }}"
+  # Only a restart is ever run from here. A pause goes through the Repair.
+  - if:
+      - condition: template
+        value_template: "{{ remedy == 'restart_proxy' }}"
+    then:
+      - wait_for_trigger:
+          - trigger: event
+            event_type: mobile_app_notification_action
+            event_data:
+              action: "{{ action_id }}"
+        timeout: "01:00:00"
+        continue_on_timeout: false
+      # A refusal (incident already resolved, restart cooldown) is an expected
+      # answer to a late tap, not a failure of this automation.
+      - action: bluesight.restart_proxy
+        continue_on_error: true
+        data:
+          source: "{{ trigger.event.data.remedy_target }}"
+          incident_key: "{{ trigger.event.data.key }}"

@@ -20,6 +20,7 @@ Home Assistant imports stay inside the method that needs them, mirroring
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 from pathlib import Path
 from typing import Any
@@ -36,10 +37,26 @@ CARD_FILENAME = "bluesight-card.js"
 CARD_DIR = Path(__file__).parent / "www"
 
 
+def card_fingerprint(path: Path | None = None) -> str:
+    """Short digest of the card file: the cache key of its resource URL.
+
+    The directory is served with 31 days of ``max-age``, so the URL has to
+    change whenever the card does. The version did not: a deploy between two
+    releases changed the file under the same ``?v=``, and a browser that had
+    loaded the card once kept running the old one, hard refresh or not. A
+    digest of the content is a URL no browser can already be holding. Reads
+    the file, so call it off the event loop.
+    """
+    path = path or CARD_DIR / CARD_FILENAME
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+
+
 class JSModuleRegistration:
     """Serve the card, and register it as a Lovelace resource when we may."""
 
     def __init__(self, hass: Any, version: str) -> None:
+        """``version`` is the cache key of the resource URL: in practice
+        :func:`card_fingerprint`, which moves with the file."""
         self.hass = hass
         self.version = version
 

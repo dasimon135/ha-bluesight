@@ -17,6 +17,7 @@ import pytest
 pytest.importorskip("homeassistant.helpers.update_coordinator")
 
 from custom_components.bluesight import coordinator as coordinator_module
+from custom_components.bluesight.action_ledger import ActionLedger
 from custom_components.bluesight.coordinator import BlueSightCoordinator
 from custom_components.bluesight.device_index import DeviceIndex
 from custom_components.bluesight.history import ConnectionHistory
@@ -89,6 +90,9 @@ def _bare_coordinator() -> BlueSightCoordinator:
     c._history = ConnectionHistory(
         86400.0, lambda: coordinator_module.time.monotonic()
     )
+    # Through the module attribute, as `_history`, so a test that pins
+    # `time.monotonic` moves the ledger's clock with the snapshot's.
+    c.ledger = ActionLedger(lambda: coordinator_module.time.monotonic())
     return c
 
 
@@ -165,6 +169,56 @@ def test_snapshot_flags_ghost_slot(monkeypatch):
     data = c._snapshot()
     assert [p.name for p in data.proxies] == ["AA"]   # _name_for fallback
     assert any(i.kind is IncidentKind.GHOST_SLOT for i in data.incidents)
+
+
+def _dead_device_coordinator(monkeypatch, allocated: list[str]):
+    """The ghost-slot setup with an allocation list the test can change between
+    snapshots, the device reading unavailable throughout."""
+    c = _bare_coordinator()
+
+    class _FakeAlloc:
+        source, slots, free = "AA", 3, 2
+
+        @property
+        def allocated(self):
+            return list(allocated)
+
+    class _FakeMgr:
+        def async_current_allocations(self, source=None):
+            return [_FakeAlloc()]
+
+        def async_current_scanners(self):
+            return []
+
+    c._manager = _FakeMgr()
+    c.hass = object()
+    c._build_device_index = lambda: DeviceIndex({}, {})
+    monkeypatch.setattr(coordinator_module.er, "async_get", lambda hass: None)
+    c._device_is_alive = lambda address, mac_index, ent_reg: False
+    return c
+
+
+@pytest.mark.parametrize("quiet", [False, True])
+def test_a_quiet_address_release_is_not_a_storm_failure(monkeypatch, quiet):
+    """A reload or a pause releases the device's slot while its entities read
+    unavailable: exactly what the release tracker books as a failed
+    connection. When BlueSight did it, nothing is booked. The unquiet case is
+    the control that shows the same release would otherwise count."""
+    allocated = ["11:22"]
+    c = _dead_device_coordinator(monkeypatch, allocated)
+    c._snapshot()
+    if quiet:
+        c.ledger.record_reload("11:22")
+    allocated.clear()
+    c._snapshot()
+    assert c.storm_window.count("11:22") == (0 if quiet else 1)
+
+
+def test_a_quiet_address_held_while_unavailable_is_not_a_ghost(monkeypatch):
+    c = _dead_device_coordinator(monkeypatch, ["11:22"])
+    c.ledger.record_reload("11:22")
+    data = c._snapshot()
+    assert not any(i.kind is IncidentKind.GHOST_SLOT for i in data.incidents)
 
 
 def _saturation_after_one_snapshot(monkeypatch, *, slots, free):
@@ -509,6 +563,36 @@ def test_record_reboot_schedules_normalized_window_record():
     assert c._reboot_window.count(source) == 0
 
 
+def test_record_reboot_marshals_the_booking_not_the_raw_record():
+    """What crosses onto the loop is `_book_reboot`, which consults the ledger,
+    with the normalized source: recording straight into the window would book
+    a reboot BlueSight asked for itself."""
+    scheduled: list[tuple] = []
+
+    class _RecordingLoop:
+        def call_soon_threadsafe(self, fn, *args):
+            scheduled.append((fn, args))
+
+    c = _bare_coordinator()
+    c.hass = _ImmediateLoopHass()
+    c.hass.loop = _RecordingLoop()
+    c._record_reboot("aa:bb:cc:dd:ee:ff")
+    assert scheduled == [(c._book_reboot, ("AA:BB:CC:DD:EE:FF",))]
+    fn, args = scheduled[0]
+    fn(*args)
+    assert c._reboot_window.count("AA:BB:CC:DD:EE:FF") == 1
+
+
+def test_an_expected_reboot_is_not_booked():
+    """A restart BlueSight asked for is followed by the reboot it caused; that
+    one must not count towards a reboot storm."""
+    c = _bare_coordinator()
+    c.hass = _ImmediateLoopHass()
+    c.ledger.record_restart("AA:BB:CC:DD:EE:FF")
+    c._record_reboot("aa:bb:cc:dd:ee:ff")
+    assert c._reboot_window.count("AA:BB:CC:DD:EE:FF") == 0
+
+
 def test_snapshot_flags_stalled_proxy_and_records_known_source(monkeypatch):
     c = _bare_coordinator()
 
@@ -655,6 +739,15 @@ def test_offline_incident_fires_after_the_grace_period(monkeypatch):
     data = _offline_coordinator(monkeypatch, grace_s=90.0, elapsed=120.0)._snapshot()
     assert [i.address for i in data.incidents if i.kind is IncidentKind.PROXY_OFFLINE] \
         == ["AA:BB:CC:DD:EE:FF"]
+
+
+def test_a_proxy_restarted_by_bluesight_is_not_reported_offline(monkeypatch):
+    """Missing past the grace, but because BlueSight pressed its restart
+    button: that absence is its own doing, not a fault to report."""
+    c = _offline_coordinator(monkeypatch, grace_s=90.0, elapsed=120.0)
+    c.ledger.record_restart("AA:BB:CC:DD:EE:FF")
+    data = c._snapshot()
+    assert not any(i.kind is IncidentKind.PROXY_OFFLINE for i in data.incidents)
 
 
 def test_forgetting_a_proxy_clears_its_offline_incident(monkeypatch):

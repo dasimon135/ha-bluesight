@@ -13,6 +13,8 @@ create/dismiss/resolve cycle without a running Home Assistant.
 """
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant, callback
 
@@ -44,17 +46,24 @@ class NotificationManager:
         self._active_keys: set[str] = set()
 
     @callback
-    def async_update(self, incidents: list[Incident]) -> None:
+    def async_update(
+        self, incidents: list[Incident], offered: Collection[str] = frozenset()
+    ) -> None:
         """Reconcile the notification set against the latest incident list.
 
         Collapses redundant incidents first (one physical fault == one alert),
         then creates notifications for newly-appeared incidents and dismisses
         the ones that have resolved.
+
+        ``offered`` are the keys of the incidents a Repair is offered for (see
+        :func:`.remedy_issues.remedy_offers`); their message says where it is.
         """
         deduped = dedupe_incidents(incidents)
         to_create, to_dismiss = reconcile(self._active_keys, deduped)
         for incident in to_create:
-            title, message = notification_content(incident, self.catalogue)
+            title, message = notification_content(
+                incident, self.catalogue, repair_offered=incident.key in offered
+            )
             persistent_notification.async_create(
                 self.hass,
                 message,

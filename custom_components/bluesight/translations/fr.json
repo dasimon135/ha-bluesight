@@ -50,6 +50,58 @@
           "description": "Adresse MAC du proxy à oublier, telle qu'affichée sur son appareil BlueSight."
         }
       }
+    },
+    "restart_proxy": {
+      "name": "Redémarrer un proxy",
+      "description": "Appuie sur le bouton de redémarrage d'un proxy Bluetooth. Chaque appareil qu'il dessert perd sa connexion pendant le redémarrage. Refusé moins de 10 minutes après le dernier redémarrage demandé par BlueSight.",
+      "fields": {
+        "source": {
+          "name": "Source",
+          "description": "Adresse MAC du proxy, telle qu'affichée sur son appareil BlueSight."
+        },
+        "incident_key": {
+          "name": "Clé d'incident",
+          "description": "Facultatif. La `key` de l'incident auquel cette action répond ; si cet incident est déjà résolu, rien n'est fait."
+        }
+      }
+    },
+    "reload_owner": {
+      "name": "Recharger l'intégration",
+      "description": "Recharge l'intégration à laquelle appartient un appareil Bluetooth.",
+      "fields": {
+        "address": {
+          "name": "Adresse",
+          "description": "Adresse MAC de l'appareil Bluetooth dont l'intégration est visée."
+        },
+        "incident_key": {
+          "name": "Clé d'incident",
+          "description": "Facultatif. La `key` de l'incident auquel cette action répond ; si cet incident est déjà résolu, rien n'est fait."
+        }
+      }
+    },
+    "pause_owner": {
+      "name": "Mettre l'intégration en pause",
+      "description": "Décharge l'intégration à laquelle appartient un appareil Bluetooth, pour qu'elle cesse d'essayer de s'y connecter. Un redémarrage de Home Assistant la relance.",
+      "fields": {
+        "address": {
+          "name": "Adresse",
+          "description": "Adresse MAC de l'appareil Bluetooth dont l'intégration est visée."
+        },
+        "incident_key": {
+          "name": "Clé d'incident",
+          "description": "Facultatif. La `key` de l'incident auquel cette action répond ; si cet incident est déjà résolu, rien n'est fait."
+        }
+      }
+    },
+    "resume_owner": {
+      "name": "Relancer l'intégration",
+      "description": "Recharge une intégration que BlueSight a mise en pause.",
+      "fields": {
+        "address": {
+          "name": "Adresse",
+          "description": "Adresse MAC de l'appareil Bluetooth dont l'intégration est visée."
+        }
+      }
     }
   },
   "issues": {
@@ -70,6 +122,72 @@
     "proxy_saturated": {
       "title": "{proxy} est plein {percent} % de la journée",
       "description": "Sur les {hours} dernières heures, {proxy} ({source}) n'avait aucun slot de connexion libre {percent} % du temps.\n\nRien n'est en panne : chaque slot qu'il tient sert. Mais un appareil qui ne peut joindre que ce proxy n'obtiendra pas de connexion tant qu'il est plein, et passera **indisponible** sans erreur ni ligne dans le journal.\n\nSi c'est un risque ici, ajoutez un proxy Bluetooth près des appareils qu'il sert, ou rapprochez l'un d'eux d'un autre proxy. Si ce proxy doit rester plein, par exemple réservé à quelques appareils qui gardent une connexion permanente, ignorez cette réparation.\n\nElle disparaît d'elle-même quand le proxy passe moins d'un quart de la journée plein."
+    },
+    "remedy_restart_proxy": {
+      "title": "Redémarrer {proxy} peut résoudre un incident",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Redémarrer {proxy} ?",
+            "description": "Redémarrer {proxy} ? Il redémarre en moins d'une minute. Chaque appareil qui y est connecté perd sa connexion pendant ce temps et se reconnecte de lui-même. Autres appareils connectés à ce proxy en ce moment : {devices}."
+          }
+        },
+        "abort": {
+          "incident_resolved": "Cet incident est déjà résolu : rien n'a été fait.",
+          "proxy_unknown": "Aucun appareil Home Assistant n'est connu pour le proxy {source}.",
+          "no_restart_button": "{proxy} n'a pas un unique bouton de redémarrage que BlueSight puisse presser. Ajoutez `button: - platform: restart` à sa configuration ESPHome.",
+          "restart_cooldown": "BlueSight a redémarré {proxy} il y a moins de 10 minutes. Réessayez dans {minutes} min.",
+          "owner_unknown": "Aucune intégration unique ne possède {address} : rien ne peut être rechargé ni mis en pause sans risque.",
+          "owner_is_bluesight": "{address} appartient à BlueSight lui-même.",
+          "owner_paused": "{owner} est en pause. Relancez-la d'abord.",
+          "owner_not_paused": "{owner} n'est pas en pause.",
+          "pause_failed": "{owner} n'a pas pu être déchargée : elle tourne toujours."
+        }
+      }
+    },
+    "remedy_pause_owner": {
+      "title": "Mettre {owner} en pause peut permettre à {device} de se rétablir",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Mettre {owner} en pause ?",
+            "description": "Mettre {owner} en pause ? Elle cesse d'essayer de joindre {device} pour que l'appareil puisse se rétablir. Chaque appareil qui lui appartient s'arrête jusqu'à ce que vous la relanciez, ou jusqu'au redémarrage de Home Assistant. Appareils appartenant à {owner} : {devices}. Si {device} est un thermostat Daikin, coupez puis rétablissez son Bluetooth pendant la pause."
+          }
+        },
+        "abort": {
+          "incident_resolved": "Cet incident est déjà résolu : rien n'a été fait.",
+          "proxy_unknown": "Aucun appareil Home Assistant n'est connu pour le proxy {source}.",
+          "no_restart_button": "{proxy} n'a pas un unique bouton de redémarrage que BlueSight puisse presser. Ajoutez `button: - platform: restart` à sa configuration ESPHome.",
+          "restart_cooldown": "BlueSight a redémarré {proxy} il y a moins de 10 minutes. Réessayez dans {minutes} min.",
+          "owner_unknown": "Aucune intégration unique ne possède {address} : rien ne peut être rechargé ni mis en pause sans risque.",
+          "owner_is_bluesight": "{address} appartient à BlueSight lui-même.",
+          "owner_paused": "{owner} est en pause. Relancez-la d'abord.",
+          "owner_not_paused": "{owner} n'est pas en pause.",
+          "pause_failed": "{owner} n'a pas pu être déchargée : elle tourne toujours."
+        }
+      }
+    },
+    "owner_paused": {
+      "title": "{owner} est en pause à la demande de BlueSight",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Relancer {owner} ?",
+            "description": "Relancer {owner} ? Elle se charge à nouveau et reconnecte ses appareils."
+          }
+        },
+        "abort": {
+          "incident_resolved": "Cet incident est déjà résolu : rien n'a été fait.",
+          "proxy_unknown": "Aucun appareil Home Assistant n'est connu pour le proxy {source}.",
+          "no_restart_button": "{proxy} n'a pas un unique bouton de redémarrage que BlueSight puisse presser. Ajoutez `button: - platform: restart` à sa configuration ESPHome.",
+          "restart_cooldown": "BlueSight a redémarré {proxy} il y a moins de 10 minutes. Réessayez dans {minutes} min.",
+          "owner_unknown": "Aucune intégration unique ne possède {address} : rien ne peut être rechargé ni mis en pause sans risque.",
+          "owner_is_bluesight": "{address} appartient à BlueSight lui-même.",
+          "owner_paused": "{owner} est en pause. Relancez-la d'abord.",
+          "owner_not_paused": "{owner} n'est pas en pause.",
+          "pause_failed": "{owner} n'a pas pu être déchargée : elle tourne toujours."
+        }
+      }
     }
   },
   "entity": {
@@ -97,6 +215,35 @@
       "online": {
         "name": "En ligne"
       }
+    }
+  },
+  "exceptions": {
+    "incident_resolved": {
+      "message": "Cet incident est déjà résolu : rien n'a été fait."
+    },
+    "proxy_unknown": {
+      "message": "Aucun appareil Home Assistant n'est connu pour le proxy {source}."
+    },
+    "no_restart_button": {
+      "message": "{proxy} n'a pas un unique bouton de redémarrage que BlueSight puisse presser. Ajoutez `button: - platform: restart` à sa configuration ESPHome."
+    },
+    "restart_cooldown": {
+      "message": "BlueSight a redémarré {proxy} il y a moins de 10 minutes. Réessayez dans {minutes} min."
+    },
+    "owner_unknown": {
+      "message": "Aucune intégration unique ne possède {address} : rien ne peut être rechargé ni mis en pause sans risque."
+    },
+    "owner_is_bluesight": {
+      "message": "{address} appartient à BlueSight lui-même."
+    },
+    "owner_paused": {
+      "message": "{owner} est en pause. Relancez-la d'abord."
+    },
+    "owner_not_paused": {
+      "message": "{owner} n'est pas en pause."
+    },
+    "pause_failed": {
+      "message": "{owner} n'a pas pu être déchargée : elle tourne toujours."
     }
   }
 }

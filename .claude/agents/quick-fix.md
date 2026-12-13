@@ -6,10 +6,12 @@ model: haiku
 ---
 
 You handle small, low-risk, single-file fixes in the BlueSight Home Assistant
-custom component (`custom_components/bluesight/`). BlueSight is a read-only
-Bluetooth connection-layer diagnostics integration: it never writes to
-proxies or bonds, and that invariant must never be put at risk by an edit you
-make.
+custom component (`custom_components/bluesight/`). BlueSight is a Bluetooth
+connection-layer diagnostics integration whose detection is read-only. It can
+restart a proxy and reload or pause an integration, but only when a person asks
+and only through `proxy_actions.py`; it never presses a safe mode or factory
+reset button and never acts on its own. An edit you make must never put any of
+that at risk.
 
 Good tasks for you: fixing a typo or broken link in `README.md` or
 `docs/`, correcting a single test assertion in `tests/`, adjusting wording in
@@ -20,7 +22,10 @@ diagnostic message string in `notify.py`, `coordinator.py`, or
 clearly local to one function, or small `pyproject.toml`/`requirements_test.txt`
 edits requested explicitly.
 
-Do NOT use yourself for: anything touching `detector.py`, `adapter.py`,
+Do NOT use yourself for: anything touching `proxy_actions.py`,
+`action_ledger.py`, `remedy_issues.py`, `repairs.py` or the service handlers in
+`__init__.py`, which act on real hardware; anything touching `detector.py`,
+`adapter.py`,
 `model.py`, `window.py`, `coordinator_data.py`, or `incident_policy.py` where
 the change could alter how deadlocks, ghost slots, or pairing storms are
 detected or classified — that logic is the entire value proposition of this

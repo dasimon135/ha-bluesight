@@ -14,9 +14,13 @@ from custom_components.bluesight.model import Incident, IncidentKind, ProxyHealt
 
 
 class _FakeCoordinator:
-    def __init__(self, data: BlueSightData) -> None:
+    def __init__(self, data: BlueSightData, paused=()) -> None:
         self.data = data
         self.last_update_success = True
+        self._paused = list(paused)
+
+    def paused_owners(self):
+        return list(self._paused)
 
 
 def _coord(*incidents: Incident) -> _FakeCoordinator:
@@ -37,6 +41,7 @@ def test_off_when_no_incidents() -> None:
         "incident_count": 0,
         "availability_degraded": False,
         "incidents": [],
+        "paused": [],
     }
 
 
@@ -175,3 +180,11 @@ def test_a_proxy_the_names_map_knows_is_labelled_not_addressed() -> None:
     # The address is kept: it is what correlates this badge with the proxy's
     # own entities, and the card still needs it when no name is known.
     assert published[0]["sources"] == ["D0:CF:13:0F:05:5A"]
+
+
+def test_the_integrations_bluesight_paused_are_published() -> None:
+    """A paused device holds no slot, so the card has no tile to offer
+    Resume from; this list is what it offers it from instead."""
+    paused = [{"owner": "Madoka Manon", "address": "9C:AC:6D:D4:F9:FC", "devices": 1}]
+    sensor = IncidentBinarySensor(_FakeCoordinator(BlueSightData(), paused))
+    assert sensor.extra_state_attributes["paused"] == paused

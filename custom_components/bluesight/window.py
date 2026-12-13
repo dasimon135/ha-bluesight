@@ -109,6 +109,16 @@ class FailureWindow:
             self._evict(address)
         return list(self._events)
 
+    def forget(self, address: str) -> None:
+        """Drop every event for ``address``.
+
+        For a device BlueSight has just paused: its open storm was the reason
+        for the pause, and leaving the failures in the window would keep the
+        incident, and its Repair offering a pause, open on a device that is no
+        longer even trying.
+        """
+        self._events.pop(address, None)
+
     def _evict(self, address: str) -> None:
         q = self._events.get(address)
         if q is None:

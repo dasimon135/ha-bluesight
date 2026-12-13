@@ -25,7 +25,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from . import adapter
+from . import adapter, proxy_actions
+from .action_ledger import ActionLedger
 from .adapter import (
     ScannerAdapter,
     SlotAdapter,
@@ -50,6 +51,7 @@ from .device_index import (
     DeviceIndex,
     build_device_index,
     build_proxy_index,
+    registry_devices,
     resolve_proxy_names,
 )
 from .history import ConnectionHistory, history_attributes
@@ -114,22 +116,6 @@ _STORE_SAVE_INTERVAL_S = 300
 PROXY_TIMELINE_DEVICES = 12
 
 
-def _registry_devices(registry: dr.DeviceRegistry) -> list[dr.DeviceEntry]:
-    """Every device entry, on either side of Home Assistant's registry change.
-
-    Newer cores iterate ``registry.devices`` as the entries themselves and
-    deprecate its mapping methods (a logged warning now, removal in 2027.9).
-    Older ones -- still within what this integration supports -- expose a
-    mapping, which iterates as *ids*. Iterating is the one form both accept;
-    the lookup below only ever runs on a core where it is not deprecated.
-    """
-    devices = registry.devices
-    items = list(devices)
-    if items and isinstance(items[0], str):
-        return [devices[device_id] for device_id in items]
-    return items
-
-
 class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
     """Feed per-proxy slot snapshots through the pure assembly function.
 
@@ -163,6 +149,7 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         idle_threshold_s: float = DEFAULT_IDLE_SLOT_THRESHOLD_S,
         bond_threshold: int = DEFAULT_BOND_THRESHOLD,
         catalogue: Catalogue | None = None,
+        ledger: ActionLedger | None = None,
     ) -> None:
         super().__init__(
             hass,
@@ -216,6 +203,11 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         # window; see :mod:`.storm_signal` for why a release, not an
         # availability flap, is the observable signal.
         self._release_tracker = ReleaseTracker()
+        # What BlueSight itself did, so a restart or a pause it asked for is
+        # not read back as a reboot storm, an offline proxy or a pairing storm.
+        # See `action_ledger`. Handed in by setup, which keeps it outside the
+        # entry so it outlives a reload; see `_shared_ledger`.
+        self.ledger = ledger if ledger is not None else ActionLedger(time.monotonic)
         # ESPHome proxy telemetry (v1.5). The deltas object is what makes the
         # firmware's monotonic SMP counters usable: it holds one baseline per
         # proxy across snapshots, so a counter that restarts reads as a reboot
@@ -369,6 +361,18 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         """Proxy sources seen online at least once since setup."""
         return set(self._last_online)
 
+    def paused_owners(self) -> list[dict[str, Any]]:
+        """The integrations BlueSight has paused; see
+        :func:`.proxy_actions.describe_paused`."""
+        return proxy_actions.describe_paused(self.hass, self.ledger)
+
+    def proxy_device_id_for(self, source: str) -> str | None:
+        """The registry device of a proxy, by scanner record first."""
+        index = self._build_device_index()
+        return build_proxy_index(
+            self._scanner_device_records(), index.proxies
+        ).get(normalize_address(source))
+
     async def async_setup(self) -> None:
         """Take the first snapshot, then start the push subscription.
 
@@ -508,8 +512,19 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         if self._stopped or self.hass.is_stopping:
             return
         self.hass.loop.call_soon_threadsafe(
-            self._reboot_window.record, normalize_address(source)
+            self._book_reboot, normalize_address(source)
         )
+
+    @callback
+    def _book_reboot(self, source: str) -> None:
+        """On the loop: book a reboot unless BlueSight asked for it.
+
+        Decided here and not in `_record_reboot`, which may run off the loop
+        while the ledger is only ever read and written on it.
+        """
+        if self.ledger.reboot_expected(source):
+            return
+        self._reboot_window.record(source)
 
     @callback
     def _handle_push(self) -> None:
@@ -676,6 +691,11 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         # normalize to internally.
         allocated = [a for p in proxies for a in p.allocated]
         availability = {normalize_address(a): alive(a) for a in allocated}
+        # Devices BlueSight has just reloaded or paused read unavailable by its
+        # own doing; judged as alive so no ghost is raised against them.
+        quiet = self.ledger.quiet_addresses()
+        for address in quiet & availability.keys():
+            availability[address] = True
 
         # Proxy telemetry, read off each proxy's own Home Assistant device.
         # Sources come from the health snapshot first (every registered
@@ -710,6 +730,8 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
             a for p in proxies if p.source in measuring for a in p.allocated
         ]
         for address in self._release_tracker.update(allocated, alive, measured):
+            if address in quiet:
+                continue
             self._window.record(address)
 
         return build_triage_data(
@@ -717,7 +739,10 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
             availability,
             self._window,
             proxies_health=health + dropped_off,
-            known_sources=set(self._last_online),
+            # A proxy BlueSight is restarting is missing by its own request.
+            known_sources={
+                s for s in self._last_online if not self.ledger.reboot_expected(s)
+            },
             reboot_window=self._reboot_window,
             stalled_threshold_s=self._stalled_threshold_s,
             offline_for=offline_for,
@@ -933,7 +958,7 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         """
         try:
             return build_device_index(
-                _registry_devices(dr.async_get(self.hass)),
+                registry_devices(dr.async_get(self.hass)),
                 bluetooth_connection=dr.CONNECTION_BLUETOOTH,
                 network_connection=dr.CONNECTION_NETWORK_MAC,
                 # Also read back what the user renamed *our own* per-proxy

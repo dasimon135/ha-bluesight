@@ -12,6 +12,12 @@
 //   back    — then click the detail's "back"
 //   ws / wsError / noWS — what the timeline command answers, fails with, or
 //             absent altogether
+//   wsByType: answers keyed by command type, checked before `ws`, for a
+//             scenario where the card makes more than one command
+//   user   : `hass.user`, e.g. { is_admin: true }; absent unless given
+//   serviceError: make `hass.callService` fail with that message
+//   actionClick: click the nth `.detail-action` button, card first, then popups;
+//             with `actionConfirm`, click it a second time (the confirmation)
 // Prints: { html, size, dialog, attrs, focused, grid, form } — the card's rendered shadow
 // tree, what it answers for `getCardSize()`, the tree of anything mounted on
 // document.body, the attributes of every element that has any (keyed by class
@@ -152,6 +158,15 @@ function walk(el, visit) {
 }
 
 global.__wsCalls = [];
+global.__serviceCalls = [];
+// The card arms a timer to disarm a confirmation; a real one would hold the
+// process open for its whole delay after the output is written.
+const realSetTimeout = setTimeout;
+global.setTimeout = (fn, ms, ...args) => {
+  const timer = realSetTimeout(fn, ms, ...args);
+  if (timer && timer.unref) timer.unref();
+  return timer;
+};
 const registry = {};
 global.HTMLElement = FakeElement;
 global.customElements = {
@@ -238,10 +253,20 @@ card.hass = {
     ? undefined
     : (message) => {
         global.__wsCalls.push(message);
-        return scenario.wsError
-          ? Promise.reject(new Error("boom"))
-          : Promise.resolve(scenario.ws || {});
+        if (scenario.wsError) return Promise.reject(new Error("boom"));
+        const byType = scenario.wsByType || {};
+        return Promise.resolve(
+          message.type in byType ? byType[message.type] : scenario.ws || {}
+        );
       },
+  // Home Assistant rejects with an object carrying the translated message.
+  callService: (domain, service, data) => {
+    global.__serviceCalls.push({ domain, service, data });
+    return scenario.serviceError
+      ? Promise.reject({ message: scenario.serviceError })
+      : Promise.resolve();
+  },
+  user: scenario.user,
 };
 
 // A language other than English is served from disk and applied one turn of
@@ -310,6 +335,21 @@ if (scenario.tapRing !== undefined) {
   else press(ring, "click", {});
   await new Promise((resolve) => setImmediate(resolve));
 }
+// Click an action button, once or twice: in the card itself first (the
+// paused block), then in whatever popup is open (a detail's actions row). One
+// macrotask afterwards lets the service call settle.
+if (scenario.actionClick !== undefined) {
+  const buttons = [];
+  [card.shadowRoot, global.document.body].forEach((root) =>
+    walk(root, (el) => {
+      if (el.className.split(" ").includes("detail-action")) buttons.push(el);
+    })
+  );
+  const button = buttons[scenario.actionClick];
+  press(button, "click", {});
+  if (scenario.actionConfirm) press(button, "click", {});
+  await new Promise((resolve) => setImmediate(resolve));
+}
 if (scenario.back) {
   // The click bubbles: the button's own listener first, then the popup's
   // backdrop, which sees the button as the target -- by then already removed
@@ -376,6 +416,7 @@ process.stdout.write(
     attrs,
     focused: global.__focused ? global.__focused.className : null,
     ws: global.__wsCalls,
+    services: global.__serviceCalls,
     grid: card.getGridOptions(),
     form: editorForm(),
   })

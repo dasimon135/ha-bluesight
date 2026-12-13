@@ -821,3 +821,34 @@ def test_a_blank_proxy_name_does_not_swallow_the_source():
     )
     _, message = notification_content(incident, EN)
     assert "AA:BB:CC" in message
+
+
+# --- pointing to the Repair --------------------------------------------------
+
+HINT_EN = "A fix is offered in Settings > Repairs."
+HINT_FR = "Une correction est proposée dans Paramètres > Réparations."
+
+
+def test_a_message_with_a_repair_offered_ends_with_the_hint():
+    _, message = notification_content(_ghost("11:22"), EN, repair_offered=True)
+    assert message.endswith("\n\n" + HINT_EN)
+    _, message = notification_content(_ghost("11:22"), FR, repair_offered=True)
+    assert message.endswith("\n\n" + HINT_FR)
+
+
+def test_without_a_repair_the_message_is_unchanged():
+    assert notification_content(_ghost("11:22"), EN) == notification_content(
+        _ghost("11:22"), EN, repair_offered=False
+    )
+    assert HINT_EN not in notification_content(_ghost("11:22"), EN)[1]
+
+
+def test_manager_points_to_the_repair_only_where_one_is_offered(monkeypatch):
+    """The offered set comes from `remedy_issues.remedy_offers`, the same call
+    that raises the Repairs: a hint never points to a Repair that is not
+    there."""
+    manager, fake = _manager(monkeypatch)
+    ghost, bond = _ghost("11:22"), _bond_lost("33:44")
+    manager.async_update([ghost, bond], offered={ghost.key})
+    assert fake.created[notification_id_for_key(ghost.key)][1].endswith(HINT_EN)
+    assert HINT_EN not in fake.created[notification_id_for_key(bond.key)][1]

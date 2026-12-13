@@ -119,5 +119,13 @@
   "card.kind.unknown": "Inconnu",
   "card.age.seconds": "{value} s",
   "card.age.minutes": "{value} min",
-  "card.age.hours": "{value} h"
+  "card.age.hours": "{value} h",
+  "notify.remedy_hint": "Une correction est proposée dans Paramètres > Réparations.",
+  "card.action.restart": "Redémarrer le proxy",
+  "card.action.reload": "Recharger",
+  "card.action.pause": "Mettre en pause",
+  "card.action.resume": "Relancer",
+  "card.action.confirm": "Confirmer ?",
+  "card.action.done": "Fait.",
+  "card.paused.heading": "En pause par BlueSight"
 }

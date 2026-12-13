@@ -19,8 +19,10 @@ actually suspicious of and leave the rest alone.
 It changes nothing about the radio, the connection count, or the proxy's
 behaviour. The component registers as a passive observer on the BLE event stream
 that ESPHome already fans out to `bluetooth_proxy`; it opens no connection,
-writes and clears no bond, and never calls into `bluetooth_proxy`. BlueSight's
-read-only invariant holds all the way into the firmware.
+writes and clears no bond, and never calls into `bluetooth_proxy`. The
+component only observes. The few actions BlueSight can take on request (restart
+a proxy, reload or pause an integration) go through Home Assistant, never
+through this component.
 
 ## What it measures, and what it does not
 
@@ -421,7 +423,7 @@ device. The sensors themselves are the check.
   under-counting, which is the safe direction. At most eight addresses are
   tracked at once; a ninth evicts the least recently updated.
 - **This is young.** The firmware has been running on real hardware for hours,
-  not weeks. The wire format is pinned by tests on both sides and the read-only
-  invariant is structural, but the operational experience behind the default
+  not weeks. The wire format is pinned by tests on both sides and the component
+  is passive by construction, but the operational experience behind the default
   thresholds is thin. Treat a surprising incident as worth investigating in both
   directions.
