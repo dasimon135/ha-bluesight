@@ -386,11 +386,11 @@ The `layout: rings` view, with example names:
 
 ![The rings layout](images/card_en.png)
 
-And the detail a tap on a device opens:
+And the detail a tap on a device opens, with *Reload* and *Pause* as an admin sees them:
 
 ![A device's detail](images/card_detail_en.png)
 
-The detail a tap on a ring opens, with the devices that held a slot on that proxy:
+The detail a tap on a ring opens, with the devices that held a slot on that proxy and *Restart proxy*:
 
 ![A proxy's detail](images/card_proxy_en.png)
 
