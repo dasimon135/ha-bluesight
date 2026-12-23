@@ -122,11 +122,7 @@ L'interface et les notifications suivent votre langue ; l'anglais et le françai
 
 ## Installation
 
-Via HACS, en ajoutant le dépôt comme dépôt personnalisé de type `Integration` :
-
-`https://github.com/dasimon135/ha-bluesight`
-
-Puis redémarrage, et Paramètres → Appareils et services → Ajouter une intégration → BlueSight.
+Ouvrir HACS, chercher **BlueSight** et le télécharger. Puis redémarrage, et Paramètres → Appareils et services → Ajouter une intégration → BlueSight.
 
 La carte est livrée **avec** l'intégration, qui déclare elle-même sa ressource de tableau de bord : rien à copier, rien à enregistrer à la main. (C'était deux étapes manuelles jusqu'à la 0.4.0, et les deux échouaient en silence — rien ne plantait, la carte n'apparaissait simplement jamais. Si vous ne voulez pas de JavaScript custom du tout, [`docs/card.md`](https://github.com/dasimon135/ha-bluesight/blob/main/docs/card.md) donne un équivalent en cartes natives à copier-coller.)
 

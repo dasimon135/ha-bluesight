@@ -40,6 +40,6 @@ BlueSight reads the slot data Home Assistant already tracks internally and turns
 
 **Requirements:** Home Assistant ≥ 2025.7, one or more ESPHome Bluetooth proxies (or local adapters).
 
-**Installing:** not yet in the HACS default store — add `https://github.com/dasimon135/ha-bluesight` as a custom repository (category Integration). The Lovelace card ships with the integration, nothing to add by hand.
+**Installing:** open HACS, search for **BlueSight** and download it, restart Home Assistant, then go to Settings → Devices & Services → Add Integration → BlueSight. The Lovelace card ships with the integration, nothing to add by hand.
 
 Feedback wanted, especially false positives and larger multi-proxy setups I can't test myself. Issues and questions welcome here or on [GitHub](https://github.com/dasimon135/ha-bluesight/issues). 🔵
