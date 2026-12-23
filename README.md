@@ -32,11 +32,14 @@ described under [Dashboard](#dashboard).*
 
 Tap a device to see which proxy held it, hour by hour:
 
-![A device's detail: its signal, how many times it connected and changed proxy in 24 hours, and a bar showing which proxy held it](https://raw.githubusercontent.com/dasimon135/ha-bluesight/main/docs/images/card_detail_en.png)
+![A device's detail: its signal, how many times it connected and changed proxy in 24 hours, a bar showing which proxy held it, and the Reload and Pause buttons](https://raw.githubusercontent.com/dasimon135/ha-bluesight/main/docs/images/card_detail_en.png)
 
 Tap a ring for the other side of it, which devices held a slot on that proxy:
 
-![A proxy's detail: how full it is, and one bar per device that held a slot on it over the last 24 hours](https://raw.githubusercontent.com/dasimon135/ha-bluesight/main/docs/images/card_proxy_en.png)
+![A proxy's detail: how full it is, one bar per device that held a slot on it over the last 24 hours, and the Restart proxy button](https://raw.githubusercontent.com/dasimon135/ha-bluesight/main/docs/images/card_proxy_en.png)
+
+*The buttons at the bottom are shown to admins only, and ask for a second
+click before they run. See [Fixing from BlueSight](#fixing-from-bluesight).*
 
 ## Will this be useful to me?
 
