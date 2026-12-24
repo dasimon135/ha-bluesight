@@ -19,10 +19,9 @@ actually suspicious of and leave the rest alone.
 It changes nothing about the radio, the connection count, or the proxy's
 behaviour. The component registers as a passive observer on the BLE event stream
 that ESPHome already fans out to `bluetooth_proxy`; it opens no connection,
-writes and clears no bond, and never calls into `bluetooth_proxy`. The
-component only observes. The few actions BlueSight can take on request (restart
-a proxy, reload or pause an integration) go through Home Assistant, never
-through this component.
+writes and clears no bond, and by default never calls into `bluetooth_proxy`.
+The one exception is something you turn on yourself:
+[closing one connection on request](#closing-one-connection-on-request).
 
 ## What it measures, and what it does not
 
@@ -106,6 +105,33 @@ The slots sensor additionally needs the BLE *client* stack (`esp32_ble_tracker`,
 which `bluetooth_proxy` always pulls in). On a scan-only node that sensor is not
 created at all, and the integration reads its absence as "not observable" rather
 than as "zero connections". SMP failures and bonds still work there.
+
+### Closing one connection on request
+
+Off by default. It adds one native API action to the proxy, which closes the
+connection the proxy holds to one device and leaves its other devices alone:
+
+```yaml
+api:
+  custom_services: true   # merge into the api: block you already have
+
+bluesight:
+  disconnect_action: true
+```
+
+Home Assistant then has an `esphome.<proxy>_bluesight_disconnect` action, with
+the device's Bluetooth `address` as its only field.
+
+- It goes through the same `bluetooth_proxy` request Home Assistant uses to
+  disconnect, so the slot is released and Home Assistant is told.
+- It only reaches connections `bluetooth_proxy` holds. A `ble_client:` declared
+  on the same node is never touched.
+- It does not keep the device away. The integration that owns it is free to
+  reconnect at once, and usually will.
+- It never runs on its own. Like every ESPHome action, any Home Assistant user
+  who can call actions can call it, which is why it has to be asked for.
+- It needs `bluetooth_proxy:` with active connections. A configuration where it
+  could not work is refused, with the reason.
 
 ## The three sensors
 

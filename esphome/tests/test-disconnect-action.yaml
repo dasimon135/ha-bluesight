@@ -1,0 +1,43 @@
+# Compile-check configuration: a real Bluetooth proxy with the opt-in
+# `disconnect_action`.
+#
+# This is the only configuration that compiles BlueSight's call into
+# `bluetooth_proxy`, whose C++ API carries no stability promise. If an ESPHome
+# release changes it, this build is what says so.
+#
+# Not a deployable configuration: the credentials are placeholders.
+
+esphome:
+  name: bluesight-disconnect
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+wifi:
+  ssid: "placeholder"
+  password: "placeholder"
+
+api:
+  # Required by `disconnect_action`; refused with an explanation without it.
+  custom_services: true
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+    components: [bluesight]
+
+esp32_ble:
+
+esp32_ble_tracker:
+
+bluetooth_proxy:
+  active: true
+
+bluesight:
+  disconnect_action: true

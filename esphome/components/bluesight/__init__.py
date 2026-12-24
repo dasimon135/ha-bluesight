@@ -1,8 +1,11 @@
 """Codegen for the BlueSight ESPHome telemetry component.
 
-BlueSight's read-only invariant holds all the way into the firmware: this
-component registers as a passive observer on the BLE event stream and opens no
-connection, writes no bond and never calls into ``bluetooth_proxy``.
+Read-only unless told otherwise: this component registers as a passive observer
+on the BLE event stream, opens no connection and writes no bond. The single
+exception is opt-in. ``disconnect_action: true`` adds one native API action that
+asks ``bluetooth_proxy`` to close one connection it holds, through the same
+public call Home Assistant's own disconnect takes. Nothing else ever acts, and
+without the option the code is not compiled in.
 
 It publishes facts, never verdicts. Three text sensors carry raw counters and
 raw idle times; every threshold and every judgement lives in the Home Assistant
@@ -19,6 +22,7 @@ import logging
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
+import esphome.final_validate as fv
 from esphome.components import esp32_ble, text_sensor
 from esphome.const import CONF_ID, CONF_NAME, ENTITY_CATEGORY_DIAGNOSTIC
 from esphome.core import CORE
@@ -36,6 +40,7 @@ AUTO_LOAD = ["text_sensor"]
 CONF_SMP_FAILURES = "smp_failures"
 CONF_BONDS = "bonds"
 CONF_SLOTS = "slots"
+CONF_DISCONNECT_ACTION = "disconnect_action"
 
 #: The wire contract. Pinned on the Python side by
 #: ``tests/test_telemetry_reader.py::test_the_sensor_names_are_the_wire_contract``;
@@ -108,11 +113,43 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_SLOTS, default={}): _telemetry_sensor(
             SLOTS_NAME, "mdi:bluetooth-connect"
         ),
+        # Off by default: flashing a diagnostic must not hand every Home
+        # Assistant user a way to cut a link.
+        cv.Optional(CONF_DISCONNECT_ACTION, default=False): cv.boolean,
     }
     # 60s is the *floor* on how stale an idle time can be, not a sampling rate:
     # slot open/close and SMP failures publish the moment they happen. The tick
     # exists so a slot that goes quiet keeps ageing visibly.
 ).extend(cv.polling_component_schema("60s"))
+
+
+def _final_validate(config):
+    """Refuse ``disconnect_action`` where it could not work, and say why.
+
+    Each of these would otherwise surface as a C++ error in generated code.
+    """
+    if not config[CONF_DISCONNECT_ACTION]:
+        return config
+    full_config = fv.full_config.get()
+    path = [CONF_DISCONNECT_ACTION]
+    proxy = full_config.get("bluetooth_proxy")
+    if proxy is None or not proxy.get("active", True):
+        raise cv.Invalid(
+            "disconnect_action closes connections held by bluetooth_proxy, so it "
+            "needs a 'bluetooth_proxy:' with active connections.",
+            path=path,
+        )
+    api = full_config.get("api")
+    if api is None or not api.get("custom_services", False):
+        raise cv.Invalid(
+            "disconnect_action registers a native API action, which ESPHome only "
+            "allows with 'custom_services: true' under 'api:'.",
+            path=path,
+        )
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = _final_validate
 
 
 async def to_code(config):
@@ -124,6 +161,9 @@ async def to_code(config):
     # handler, so this sees exactly what `bluetooth_proxy` sees without holding
     # any of its connections.
     esp32_ble.register_gap_event_handler(parent, var)
+
+    if config[CONF_DISCONNECT_ACTION]:
+        cg.add_define("USE_BLUESIGHT_DISCONNECT_ACTION")
 
     smp = await text_sensor.new_text_sensor(config[CONF_SMP_FAILURES])
     cg.add(var.set_smp_failures_text_sensor(smp))
