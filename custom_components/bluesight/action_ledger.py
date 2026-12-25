@@ -6,7 +6,8 @@ Every action BlueSight can take produces the signal one of its own detectors
 watches. A restart is a reboot and a stretch offline. A pause unloads an
 integration, which releases its slots while its entities read unavailable:
 word for word what :class:`.storm_signal.ReleaseTracker` counts as a failed
-connection. A reload does the same, once. This ledger is how the coordinator
+connection. A reload does the same, once, and so does closing one connection.
+This ledger is how the coordinator
 tells its own doing from a fault.
 
 Memory only, on purpose. A Home Assistant restart ends every pause (a pause is
@@ -34,15 +35,25 @@ RESTART_COOLDOWN_S = 600.0
 #: attempts all the while. Five minutes, as for an expected reboot, and as long
 #: as the storm window those failures would otherwise fill.
 RELOAD_QUIET_S = 300.0
+#: How long after BlueSight closed a connection the same slot is offered a
+#: restart instead. Longer than the quiet period above, on purpose: a slot the
+#: disconnect did not free is only judged again once that period is over, and
+#: must then meet the stronger remedy rather than the one that just failed.
+DISCONNECT_TRIED_S = 1800.0
+
+
+def _slot(source: str, address: str) -> tuple[str, str]:
+    return normalize_address(source), normalize_address(address)
 
 
 class ActionLedger:
-    """Restarts, reloads and pauses BlueSight performed."""
+    """Restarts, disconnects, reloads and pauses BlueSight performed."""
 
     def __init__(self, clock: Callable[[], float]) -> None:
         self._clock = clock
         self._restarts: dict[str, float] = {}
         self._reloads: dict[str, float] = {}
+        self._disconnects: dict[tuple[str, str], float] = {}
         self._paused: dict[str, list[str]] = {}
 
     def record_restart(self, source: str) -> None:
@@ -73,6 +84,18 @@ class ActionLedger:
     def record_reload(self, address: str) -> None:
         self._reloads[normalize_address(address)] = self._clock()
 
+    def record_disconnect(self, source: str, address: str) -> None:
+        self._disconnects[_slot(source, address)] = self._clock()
+
+    def forget_disconnect(self, source: str, address: str) -> None:
+        """Take back a disconnect that never reached the proxy."""
+        self._disconnects.pop(_slot(source, address), None)
+
+    def disconnect_tried(self, source: str, address: str) -> bool:
+        """Whether BlueSight recently closed this device's connection there."""
+        at = self._disconnects.get(_slot(source, address))
+        return at is not None and self._clock() - at <= DISCONNECT_TRIED_S
+
     def pause(self, entry_id: str, addresses: Iterable[str]) -> None:
         self._paused[entry_id] = [normalize_address(a) for a in addresses]
 
@@ -90,6 +113,13 @@ class ActionLedger:
         """Device addresses the detectors must not judge right now."""
         now = self._clock()
         quiet = {a for a, at in self._reloads.items() if now - at <= RELOAD_QUIET_S}
+        # A closed connection reads exactly as a reload does: the slot goes, and
+        # the entities stay unavailable until the device is found again.
+        quiet.update(
+            address
+            for (_source, address), at in self._disconnects.items()
+            if now - at <= RELOAD_QUIET_S
+        )
         for addresses in self._paused.values():
             quiet.update(addresses)
         return quiet

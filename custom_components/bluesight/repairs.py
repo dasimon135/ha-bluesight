@@ -25,7 +25,12 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import ServiceValidationError
 
 from . import proxy_actions
-from .const import DOMAIN, SERVICE_PAUSE_OWNER, SERVICE_RESTART_PROXY
+from .const import (
+    DOMAIN,
+    SERVICE_DISCONNECT_DEVICE,
+    SERVICE_PAUSE_OWNER,
+    SERVICE_RESTART_PROXY,
+)
 from .proxy_retirement import async_retire_proxy, source_for_issue
 from .remedy_issues import PAUSED_PREFIX, REMEDY_PREFIX
 
@@ -120,6 +125,10 @@ class RemedyFlow(_ActionFlow):
         key = self._data.get("incident_key")
         if action == SERVICE_RESTART_PROXY:
             await proxy_actions.async_restart_proxy(self.hass, coordinator, target, key)
+        elif action == SERVICE_DISCONNECT_DEVICE:
+            await proxy_actions.async_disconnect_device(
+                self.hass, coordinator, target, self._data.get("address", ""), key
+            )
         elif action == SERVICE_PAUSE_OWNER:
             await proxy_actions.async_pause_owner(self.hass, coordinator, target, key)
         else:

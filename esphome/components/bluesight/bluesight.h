@@ -17,6 +17,10 @@
 #include <esp_gattc_api.h>
 #endif
 
+#ifdef USE_BLUESIGHT_DISCONNECT_ACTION
+#include "esphome/components/api/custom_api_device.h"
+#endif
+
 namespace esphome::bluesight {
 
 /// Distinct addresses whose SMP failures are counted.
@@ -69,14 +73,21 @@ struct SlotEntry {
 /// Passive observer on the proxy's BLE event stream.
 ///
 /// Registered as a GAP and GATTC event handler through `esp32_ble`, which
-/// dispatches every event to every handler. Nothing here initiates: no
-/// connection is opened, no bond is written or removed, and `bluetooth_proxy`
-/// is never called. BlueSight is read-only diagnostics and that invariant
-/// holds into the firmware.
+/// dispatches every event to every handler. No connection is opened and no bond
+/// is written or removed.
+///
+/// One opt-in exception acts: with `disconnect_action: true`, a native API
+/// action asks `bluetooth_proxy` to close one connection. It never runs on its
+/// own, and without the option it is not compiled in.
 ///
 /// It also holds no threshold and reaches no verdict. It counts events and
 /// formats three strings; the Home Assistant side decides what they mean.
-class BlueSightComponent : public PollingComponent {
+class BlueSightComponent : public PollingComponent
+#ifdef USE_BLUESIGHT_DISCONNECT_ACTION
+    ,
+                           public api::CustomAPIDevice
+#endif
+{
  public:
   void setup() override;
   void update() override;
@@ -91,6 +102,11 @@ class BlueSightComponent : public PollingComponent {
 #ifdef USE_ESP32_BLE_CLIENT
   void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_if,
                            esp_ble_gattc_cb_param_t *param);
+#endif
+
+#ifdef USE_BLUESIGHT_DISCONNECT_ACTION
+  /// Handler of the `bluesight_disconnect` native API action.
+  void on_disconnect_action(std::string address);
 #endif
 
   void set_smp_failures_text_sensor(text_sensor::TextSensor *text_sensor) {

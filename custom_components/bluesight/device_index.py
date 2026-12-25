@@ -427,6 +427,28 @@ def device_owner_entry(device: Any) -> str | None:
     return owner_entry(device.config_entries, device.primary_config_entry)
 
 
+def device_entries(device: Any) -> set[str]:
+    """Every config entry a registry device belongs to.
+
+    One since Home Assistant 2026.8, possibly several before; see
+    :func:`device_owner_entry` for why the older attribute is only read where
+    the newer one does not exist.
+    """
+    if hasattr(device, "config_entry_id"):
+        return {device.config_entry_id} if device.config_entry_id else set()
+    return set(device.config_entries)
+
+
+def disconnect_action(node_name: str) -> str:
+    """The Home Assistant action a node's BlueSight component registers.
+
+    ESPHome's own naming, ``<node name>_<action name>`` with dashes turned into
+    underscores. The action exists only on a node flashed with
+    ``disconnect_action: true``, so the caller must check that it does.
+    """
+    return f"{node_name.replace('-', '_')}_bluesight_disconnect".lower()
+
+
 def owner_of_address(
     devices: Iterable[Any], address: str, bluetooth_connection: str
 ) -> str | None:

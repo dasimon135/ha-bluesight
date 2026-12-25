@@ -166,6 +166,38 @@ def test_the_buttons_speak_french() -> None:
     assert _buttons(result) == ["Recharger", "Mettre en pause"]
 
 
+# --- closing one connection ---------------------------------------------------
+
+HELD = {**DEVICE_OFFERS, "disconnect": [{"source": SOURCE, "proxy": "Atome Attic"}]}
+
+
+def test_a_device_on_a_capable_proxy_can_be_disconnected_from_it() -> None:
+    assert _buttons(_device(HELD)) == ["Disconnect from Atome Attic", "Reload", "Pause"]
+
+
+def test_a_device_nobody_owns_can_still_be_disconnected() -> None:
+    offers = {**HELD, "owner": "", "reason": "owner_unknown"}
+    assert _buttons(_device(offers)) == ["Disconnect from Atome Attic"]
+
+
+def test_disconnect_takes_two_clicks_and_names_the_proxy_and_the_device() -> None:
+    armed = _device(HELD, actionClick=0)
+    assert armed["services"] == []
+    assert _buttons(armed)[0] == "Confirm?"
+    result = _device(HELD, actionClick=0, actionConfirm=True)
+    assert result["services"] == [
+        {
+            "domain": "bluesight",
+            "service": "disconnect_device",
+            "data": {"address": DEVICE, "source": SOURCE},
+        }
+    ]
+
+
+def test_disconnect_speaks_french() -> None:
+    assert _buttons(_device(HELD, language="fr"))[0] == "Déconnecter de Atome Attic"
+
+
 # --- what BlueSight paused ----------------------------------------------------
 #
 # A paused device holds no slot, so it has no tile to open a detail from. The

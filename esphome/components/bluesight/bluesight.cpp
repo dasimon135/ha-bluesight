@@ -9,6 +9,11 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
+#ifdef USE_BLUESIGHT_DISCONNECT_ACTION
+#include "esphome/components/api/api_pb2.h"
+#include "esphome/components/bluetooth_proxy/bluetooth_proxy.h"
+#endif
+
 namespace esphome::bluesight {
 
 static const char *const TAG = "bluesight";
@@ -43,7 +48,11 @@ static void append_field(std::string &payload, const char *field) {
 }
 
 void BlueSightComponent::setup() {
-  ESP_LOGCONFIG(TAG, "Setting up BlueSight telemetry (read-only observer)");
+  ESP_LOGCONFIG(TAG, "Setting up BlueSight telemetry");
+
+#ifdef USE_BLUESIGHT_DISCONNECT_ACTION
+  this->register_service(&BlueSightComponent::on_disconnect_action, "bluesight_disconnect", {"address"});
+#endif
 
   // Publish the two counters that are genuinely empty at boot straight away, so
   // a healthy proxy reads as "reporting, zero entries" rather than sitting at
@@ -70,8 +79,12 @@ void BlueSightComponent::update() {
 
 void BlueSightComponent::dump_config() {
   ESP_LOGCONFIG(TAG, "BlueSight:");
+#ifdef USE_BLUESIGHT_DISCONNECT_ACTION
+  ESP_LOGCONFIG(TAG, "  Disconnect action: enabled (closes a bluetooth_proxy connection on request)");
+#else
   ESP_LOGCONFIG(TAG,
                 "  Read-only: opens no connection, writes no bond, never calls bluetooth_proxy");
+#endif
 #ifndef USE_ESP32_BLE_CLIENT
   ESP_LOGCONFIG(TAG, "  GATT connection slots: not observable (no BLE client stack)");
 #endif
@@ -91,6 +104,67 @@ void BlueSightComponent::publish_if_changed_(text_sensor::TextSensor *sensor,
   }
   sensor->publish_state(value);
 }
+
+#ifdef USE_BLUESIGHT_DISCONNECT_ACTION
+// --- Disconnect action -------------------------------------------------------
+
+/// Parse "AA:BB:CC:DD:EE:FF" or "aabbccddeeff", and nothing looser: acting on a
+/// misread address would cut some other device's link.
+static bool parse_address(const std::string &text, uint64_t &out) {
+  const bool separated = text.size() == 17;
+  if (!separated && text.size() != 12) {
+    return false;
+  }
+  uint64_t value = 0;
+  for (size_t i = 0; i < text.size(); i++) {
+    const char c = text[i];
+    if (separated && i % 3 == 2) {
+      if (c != ':') {
+        return false;
+      }
+      continue;
+    }
+    uint8_t digit;
+    if (c >= '0' && c <= '9') {
+      digit = c - '0';
+    } else if (c >= 'a' && c <= 'f') {
+      digit = c - 'a' + 10;
+    } else if (c >= 'A' && c <= 'F') {
+      digit = c - 'A' + 10;
+    } else {
+      return false;
+    }
+    value = (value << 4) | digit;
+  }
+  out = value;
+  // Address 0 is how bluetooth_proxy marks a *free* slot, so it must never be
+  // looked up as a device.
+  return value != 0;
+}
+
+void BlueSightComponent::on_disconnect_action(std::string address) {
+  uint64_t value = 0;
+  if (!parse_address(address, value)) {
+    ESP_LOGW(TAG, "Disconnect refused: '%s' is not a BLE address", address.c_str());
+    return;
+  }
+  if (bluetooth_proxy::global_bluetooth_proxy == nullptr) {
+    ESP_LOGW(TAG, "Disconnect refused: bluetooth_proxy is not running");
+    return;
+  }
+  ESP_LOGI(TAG, "Disconnect of %s requested", address.c_str());
+
+  // The request Home Assistant itself sends to drop a link, not a raw
+  // `esp_ble_gattc_close`: the proxy closes the link, frees the slot and tells
+  // Home Assistant both, so neither side is left believing in a dead link. It
+  // searches only the proxy's own slots, so a `ble_client:` on this node is out
+  // of reach. API calls and this handler both run on the main loop.
+  api::BluetoothDeviceRequest request;
+  request.address = value;
+  request.request_type = api::enums::BLUETOOTH_DEVICE_REQUEST_TYPE_DISCONNECT;
+  bluetooth_proxy::global_bluetooth_proxy->bluetooth_device_request(request);
+}
+#endif  // USE_BLUESIGHT_DISCONNECT_ACTION
 
 // --- SMP failures ------------------------------------------------------------
 

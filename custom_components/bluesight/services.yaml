@@ -19,6 +19,24 @@ restart_proxy:
       selector:
         text:
 
+disconnect_device:
+  fields:
+    source:
+      required: true
+      example: "D0:CF:13:0F:05:5A"
+      selector:
+        text:
+    address:
+      required: true
+      example: "AA:BB:CC:DD:EE:01"
+      selector:
+        text:
+    incident_key:
+      required: false
+      example: "ghost_slot:AA:BB:CC:DD:EE:01:D0:CF:13:0F:05:5A"
+      selector:
+        text:
+
 reload_owner:
   fields:
     address:

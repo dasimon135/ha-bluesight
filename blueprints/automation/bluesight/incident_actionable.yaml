@@ -12,6 +12,12 @@ blueprint:
     proxy less than 10 minutes ago.
 
 
+    Where the proxy can close a single connection (the BlueSight ESPHome
+    component with `disconnect_action: true`), a ghost slot or a deadlock gets
+    **Disconnect device** instead: only that connection is closed, and the
+    other devices on the proxy keep theirs.
+
+
     A pairing storm gets **Open Repairs** instead. Its fix pauses the
     integration that owns the device, which can stop other devices too, so it
     is confirmed in Settings > Repairs where they are listed, never from a
@@ -97,6 +103,8 @@ variables:
   notification_actions: >-
     {% if remedy == 'restart_proxy' %}
     {{ [{'action': action_id, 'title': 'Restart proxy'}] }}
+    {% elif remedy == 'disconnect_device' %}
+    {{ [{'action': action_id, 'title': 'Disconnect device'}] }}
     {% elif remedy == 'pause_owner' %}
     {{ [{'action': 'URI', 'title': 'Open Repairs', 'uri': '/config/repairs'}] }}
     {% else %}
@@ -137,10 +145,10 @@ actions:
     data:
       tag: "{{ action_id }}"
       actions: "{{ notification_actions }}"
-  # Only a restart is ever run from here. A pause goes through the Repair.
+  # Only a restart or a single disconnect is ever run from here. A pause goes through the Repair.
   - if:
       - condition: template
-        value_template: "{{ remedy == 'restart_proxy' }}"
+        value_template: "{{ remedy in ['restart_proxy', 'disconnect_device'] }}"
     then:
       - wait_for_trigger:
           - trigger: event
@@ -151,8 +159,19 @@ actions:
         continue_on_timeout: false
       # A refusal (incident already resolved, restart cooldown) is an expected
       # answer to a late tap, not a failure of this automation.
-      - action: bluesight.restart_proxy
-        continue_on_error: true
-        data:
-          source: "{{ trigger.event.data.remedy_target }}"
-          incident_key: "{{ trigger.event.data.key }}"
+      - if:
+          - condition: template
+            value_template: "{{ remedy == 'disconnect_device' }}"
+        then:
+          - action: bluesight.disconnect_device
+            continue_on_error: true
+            data:
+              source: "{{ trigger.event.data.remedy_target }}"
+              address: "{{ trigger.event.data.address }}"
+              incident_key: "{{ trigger.event.data.key }}"
+        else:
+          - action: bluesight.restart_proxy
+            continue_on_error: true
+            data:
+              source: "{{ trigger.event.data.remedy_target }}"
+              incident_key: "{{ trigger.event.data.key }}"

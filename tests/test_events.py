@@ -193,3 +193,12 @@ def test_open_keys_list_what_was_announced_and_not_yet_resolved():
     assert events.open_keys == [_ghost().key]
     events.async_update([], {}, {})
     assert events.open_keys == []
+
+
+def test_a_disconnect_remedy_names_the_proxy_and_the_device_is_the_incidents():
+    events, fired = _events()
+    events.async_update([_ghost()], {}, {}, lambda source, address: True)
+    payload = fired[0][1]
+    assert (payload["remedy"], payload["remedy_target"], payload["address"]) == (
+        "disconnect_device", PROXY, ADDR,
+    )

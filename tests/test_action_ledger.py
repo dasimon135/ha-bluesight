@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from custom_components.bluesight.action_ledger import (
+    DISCONNECT_TRIED_S,
     EXPECTED_REBOOT_S,
     RELOAD_QUIET_S,
     RESTART_COOLDOWN_S,
@@ -83,3 +84,34 @@ def test_a_reload_stays_quiet_through_a_slow_thermostat_reconnect():
     ledger.record_reload(DEV)
     clock.now += 130
     assert DEV in ledger.quiet_addresses()
+
+
+def test_a_disconnect_quiets_the_device_as_a_reload_does():
+    clock = Clock()
+    ledger = ActionLedger(clock)
+    ledger.record_disconnect(P.lower(), DEV.lower())
+    assert ledger.quiet_addresses() == {DEV}
+    clock.now += RELOAD_QUIET_S + 1
+    assert ledger.quiet_addresses() == set()
+
+
+def test_a_disconnect_is_remembered_past_the_quiet_and_only_for_its_slot():
+    """A slot it did not free is judged again only once the quiet is over, and
+    must then still read as tried."""
+    clock = Clock()
+    ledger = ActionLedger(clock)
+    ledger.record_disconnect(P, DEV)
+    clock.now += RELOAD_QUIET_S + 1
+    assert ledger.disconnect_tried(P.lower(), DEV.lower())
+    assert not ledger.disconnect_tried("D0:CF:13:0E:C9:2A", DEV)
+    assert not ledger.disconnect_tried(P, "AA:BB:CC:DD:EE:02")
+    clock.now = 1000.0 + DISCONNECT_TRIED_S + 1
+    assert not ledger.disconnect_tried(P, DEV)
+
+
+def test_a_disconnect_that_never_left_is_taken_back():
+    ledger = ActionLedger(Clock())
+    ledger.record_disconnect(P, DEV)
+    ledger.forget_disconnect(P, DEV)
+    assert not ledger.disconnect_tried(P, DEV)
+    assert ledger.quiet_addresses() == set()

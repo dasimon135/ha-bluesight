@@ -30,6 +30,7 @@ from .const import (
     DATA_LEDGER,
     DOMAIN,
     OPTION_DEFAULTS,
+    SERVICE_DISCONNECT_DEVICE,
     SERVICE_FORGET_PROXY,
     SERVICE_PAUSE_OWNER,
     SERVICE_RELOAD_OWNER,
@@ -52,6 +53,13 @@ FORGET_PROXY_SCHEMA = vol.Schema({vol.Required(ATTR_SOURCE): cv.string})
 RESTART_PROXY_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_SOURCE): cv.string,
+        vol.Optional(ATTR_INCIDENT_KEY): cv.string,
+    }
+)
+DISCONNECT_DEVICE_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_SOURCE): cv.string,
+        vol.Required(ATTR_ADDRESS): cv.string,
         vol.Optional(ATTR_INCIDENT_KEY): cv.string,
     }
 )
@@ -140,16 +148,22 @@ async def async_setup_entry(
     @callback
     def _publish_incidents() -> None:
         data = coordinator.data
+
+        def _can_disconnect(source: str, address: str) -> bool:
+            return proxy_actions.can_disconnect(hass, coordinator, source, address)
+
         # Once, for both the Repairs and the notifications that point to them.
         offers = remedy_offers(
             data.incidents,
             lambda incident, remedy: remedy_placeholders(
                 hass, coordinator, incident, remedy
             ),
+            _can_disconnect,
         )
         manager.async_update(data.incidents, offers.keys())
         events.async_update(
-            data.incidents, data.device_names, data.proxy_display_names
+            data.incidents, data.device_names, data.proxy_display_names,
+            _can_disconnect,
         )
         retirements.async_update(
             data.proxies_health,
@@ -278,7 +292,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
         DOMAIN, SERVICE_FORGET_PROXY, _forget_proxy, schema=FORGET_PROXY_SCHEMA
     )
 
-    # The four actions that act on the network. Admin only: they restart
+    # The actions that act on the network. Admin only: they restart
     # hardware and unload other integrations, which no dashboard user should
     # be able to do from a card they were merely shown. Every check and every
     # refusal lives in `proxy_actions`; these only find the coordinator.
@@ -287,6 +301,14 @@ def _async_register_services(hass: HomeAssistant) -> None:
             await proxy_actions.async_restart_proxy(
                 hass, entry.runtime_data,
                 call.data[ATTR_SOURCE], call.data.get(ATTR_INCIDENT_KEY),
+            )
+
+    async def _disconnect_device(call: ServiceCall) -> None:
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+            await proxy_actions.async_disconnect_device(
+                hass, entry.runtime_data,
+                call.data[ATTR_SOURCE], call.data[ATTR_ADDRESS],
+                call.data.get(ATTR_INCIDENT_KEY),
             )
 
     async def _reload_owner(call: ServiceCall) -> None:
@@ -311,6 +333,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
 
     for name, handler, schema in (
         (SERVICE_RESTART_PROXY, _restart_proxy, RESTART_PROXY_SCHEMA),
+        (SERVICE_DISCONNECT_DEVICE, _disconnect_device, DISCONNECT_DEVICE_SCHEMA),
         (SERVICE_RELOAD_OWNER, _reload_owner, OWNER_INCIDENT_SCHEMA),
         (SERVICE_PAUSE_OWNER, _pause_owner, OWNER_INCIDENT_SCHEMA),
         (SERVICE_RESUME_OWNER, _resume_owner, RESUME_OWNER_SCHEMA),

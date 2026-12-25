@@ -12,7 +12,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .const import DOMAIN, SERVICE_PAUSE_OWNER, SERVICE_RESTART_PROXY
+from .const import (
+    DOMAIN,
+    SERVICE_DISCONNECT_DEVICE,
+    SERVICE_PAUSE_OWNER,
+    SERVICE_RESTART_PROXY,
+)
 from .model import Incident, IncidentKind, ProxyHealth, normalize_address
 from .rendering import Catalogue, plural_count, render
 
@@ -132,12 +137,22 @@ def retirement_candidates(
     ]
 
 
+#: Whether BlueSight may close the connection of ``(source, address)`` as an
+#: incident's remedy; see :func:`.proxy_actions.can_disconnect`.
+CanDisconnect = Callable[[str, str], bool]
+
+
+def cannot_disconnect(_source: str, _address: str) -> bool:
+    return False
+
+
 def event_payload(
     action: str,
     incident: Incident,
     device_names: dict[str, str],
     proxy_names: dict[str, str],
     initial: bool = False,
+    can_disconnect: CanDisconnect = cannot_disconnect,
 ) -> dict[str, object]:
     """What a ``bluesight_incident`` event carries, for one incident.
 
@@ -160,9 +175,11 @@ def event_payload(
     ``remedy`` and ``remedy_target`` name the action BlueSight would offer for
     this incident and what it acts on (see :func:`remedy_for`), so a phone
     automation can offer the same button the Repair does without deciding
-    anything itself. Both are ``""`` when there is nothing safe to offer.
+    anything itself. Both are ``""`` when there is nothing safe to offer. For a
+    ``disconnect_device`` the target is the proxy, and the device is the
+    incident's own ``address``.
     """
-    remedy = remedy_for(incident)
+    remedy = remedy_for(incident, can_disconnect)
     return {
         "action": action,
         "kind": incident.kind.value,
@@ -362,22 +379,29 @@ def key_slug(key: str) -> str:
 class Remedy:
     """An action that clears an incident, and what it acts on.
 
-    ``target`` is a proxy source for ``restart_proxy`` and a device address for
-    ``pause_owner``, normalized either way.
+    ``target`` is a proxy source for ``restart_proxy`` and
+    ``disconnect_device``, and a device address for ``pause_owner``, normalized
+    either way. ``address`` is the device a ``disconnect_device`` drops from
+    that proxy, and ``""`` for every other action.
     """
 
     action: str
     target: str
+    address: str = ""
 
 
-def remedy_for(incident: Incident) -> Remedy | None:
+def remedy_for(
+    incident: Incident, can_disconnect: CanDisconnect = cannot_disconnect
+) -> Remedy | None:
     """The one action BlueSight offers for ``incident``, or None.
 
     Every surface asks this and none decides on its own. The mapping, and why:
 
-    * ``GHOST_SLOT``, ``DEADLOCK``: the slot is stuck on a proxy and a restart
-      is the only public way to free it. A deadlock names two proxies; the
-      first in sorted order is restarted, so two surfaces offer the same one.
+    * ``GHOST_SLOT``, ``DEADLOCK``: the slot is stuck on a proxy. Where that
+      proxy can close one connection, closing it costs nobody else anything;
+      where it cannot, or where that was just tried and the incident is still
+      here, a restart is what is left. A deadlock names two proxies; the first
+      in sorted order is taken, so two surfaces offer the same one.
     * ``PROXY_STALLED``: the proxy itself has stopped hearing anything.
     * ``STORM``: pause the owner. Never reload it: a reload starts new pairing
       attempts and keeps a thermostat that is refusing them blocked.
@@ -390,8 +414,12 @@ def remedy_for(incident: Incident) -> Remedy | None:
     if kind in (IncidentKind.GHOST_SLOT, IncidentKind.DEADLOCK):
         if not incident.sources:
             return None
-        source = sorted(normalize_address(s) for s in incident.sources)[0]
-        return Remedy(SERVICE_RESTART_PROXY, source)
+        sources = sorted(normalize_address(s) for s in incident.sources)
+        address = normalize_address(incident.address)
+        for source in sources:
+            if can_disconnect(source, address):
+                return Remedy(SERVICE_DISCONNECT_DEVICE, source, address)
+        return Remedy(SERVICE_RESTART_PROXY, sources[0])
     if kind is IncidentKind.PROXY_STALLED:
         return Remedy(SERVICE_RESTART_PROXY, normalize_address(incident.address))
     if kind is IncidentKind.STORM:

@@ -65,6 +65,24 @@
         }
       }
     },
+    "disconnect_device": {
+      "name": "Déconnecter un appareil",
+      "description": "Ferme la connexion qu'un proxy Bluetooth tient avec un appareil. Les autres appareils de ce proxy gardent la leur, et l'intégration qui possède l'appareil reste libre de se reconnecter. Nécessite le composant ESPHome BlueSight sur le proxy, avec `disconnect_action: true`.",
+      "fields": {
+        "source": {
+          "name": "Source",
+          "description": "Adresse MAC du proxy, telle qu'affichée sur son appareil BlueSight."
+        },
+        "address": {
+          "name": "Adresse",
+          "description": "Adresse MAC de l'appareil Bluetooth à déconnecter."
+        },
+        "incident_key": {
+          "name": "Clé d'incident",
+          "description": "Facultatif. La `key` de l'incident auquel cette action répond ; si cet incident est déjà résolu, rien n'est fait."
+        }
+      }
+    },
     "reload_owner": {
       "name": "Recharger l'intégration",
       "description": "Recharge l'intégration à laquelle appartient un appareil Bluetooth.",
@@ -137,6 +155,34 @@
           "proxy_unknown": "Aucun appareil Home Assistant n'est connu pour le proxy {source}.",
           "no_restart_button": "{proxy} n'a pas un unique bouton de redémarrage que BlueSight puisse presser. Ajoutez `button: - platform: restart` à sa configuration ESPHome.",
           "restart_cooldown": "BlueSight a redémarré {proxy} il y a moins de 10 minutes. Réessayez dans {minutes} min.",
+          "disconnect_unsupported": "{proxy} ne sait pas fermer une seule connexion. Ajoutez `disconnect_action: true` au bloc `bluesight:` de sa configuration ESPHome.",
+          "device_not_on_proxy": "{proxy} ne tient aucune connexion avec {address} : rien n'a été fait.",
+          "disconnect_failed": "{proxy} est injoignable : rien n'a été déconnecté.",
+          "owner_unknown": "Aucune intégration unique ne possède {address} : rien ne peut être rechargé ni mis en pause sans risque.",
+          "owner_is_bluesight": "{address} appartient à BlueSight lui-même.",
+          "owner_paused": "{owner} est en pause. Relancez-la d'abord.",
+          "owner_not_paused": "{owner} n'est pas en pause.",
+          "pause_failed": "{owner} n'a pas pu être déchargée : elle tourne toujours."
+        }
+      }
+    },
+    "remedy_disconnect_device": {
+      "title": "Déconnecter {device} de {proxy} peut résoudre un incident",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Déconnecter {device} de {proxy} ?",
+            "description": "Seule la connexion entre {proxy} et {device} est fermée : les autres appareils de ce proxy gardent la leur. L'intégration qui possède {device} reste libre de se reconnecter, et le fait en général en quelques minutes. Si le slot est encore bloqué ensuite, BlueSight propose de redémarrer le proxy."
+          }
+        },
+        "abort": {
+          "incident_resolved": "Cet incident est déjà résolu : rien n'a été fait.",
+          "proxy_unknown": "Aucun appareil Home Assistant n'est connu pour le proxy {source}.",
+          "no_restart_button": "{proxy} n'a pas un unique bouton de redémarrage que BlueSight puisse presser. Ajoutez `button: - platform: restart` à sa configuration ESPHome.",
+          "restart_cooldown": "BlueSight a redémarré {proxy} il y a moins de 10 minutes. Réessayez dans {minutes} min.",
+          "disconnect_unsupported": "{proxy} ne sait pas fermer une seule connexion. Ajoutez `disconnect_action: true` au bloc `bluesight:` de sa configuration ESPHome.",
+          "device_not_on_proxy": "{proxy} ne tient aucune connexion avec {address} : rien n'a été fait.",
+          "disconnect_failed": "{proxy} est injoignable : rien n'a été déconnecté.",
           "owner_unknown": "Aucune intégration unique ne possède {address} : rien ne peut être rechargé ni mis en pause sans risque.",
           "owner_is_bluesight": "{address} appartient à BlueSight lui-même.",
           "owner_paused": "{owner} est en pause. Relancez-la d'abord.",
@@ -159,6 +205,9 @@
           "proxy_unknown": "Aucun appareil Home Assistant n'est connu pour le proxy {source}.",
           "no_restart_button": "{proxy} n'a pas un unique bouton de redémarrage que BlueSight puisse presser. Ajoutez `button: - platform: restart` à sa configuration ESPHome.",
           "restart_cooldown": "BlueSight a redémarré {proxy} il y a moins de 10 minutes. Réessayez dans {minutes} min.",
+          "disconnect_unsupported": "{proxy} ne sait pas fermer une seule connexion. Ajoutez `disconnect_action: true` au bloc `bluesight:` de sa configuration ESPHome.",
+          "device_not_on_proxy": "{proxy} ne tient aucune connexion avec {address} : rien n'a été fait.",
+          "disconnect_failed": "{proxy} est injoignable : rien n'a été déconnecté.",
           "owner_unknown": "Aucune intégration unique ne possède {address} : rien ne peut être rechargé ni mis en pause sans risque.",
           "owner_is_bluesight": "{address} appartient à BlueSight lui-même.",
           "owner_paused": "{owner} est en pause. Relancez-la d'abord.",
@@ -181,6 +230,9 @@
           "proxy_unknown": "Aucun appareil Home Assistant n'est connu pour le proxy {source}.",
           "no_restart_button": "{proxy} n'a pas un unique bouton de redémarrage que BlueSight puisse presser. Ajoutez `button: - platform: restart` à sa configuration ESPHome.",
           "restart_cooldown": "BlueSight a redémarré {proxy} il y a moins de 10 minutes. Réessayez dans {minutes} min.",
+          "disconnect_unsupported": "{proxy} ne sait pas fermer une seule connexion. Ajoutez `disconnect_action: true` au bloc `bluesight:` de sa configuration ESPHome.",
+          "device_not_on_proxy": "{proxy} ne tient aucune connexion avec {address} : rien n'a été fait.",
+          "disconnect_failed": "{proxy} est injoignable : rien n'a été déconnecté.",
           "owner_unknown": "Aucune intégration unique ne possède {address} : rien ne peut être rechargé ni mis en pause sans risque.",
           "owner_is_bluesight": "{address} appartient à BlueSight lui-même.",
           "owner_paused": "{owner} est en pause. Relancez-la d'abord.",
@@ -229,6 +281,15 @@
     },
     "restart_cooldown": {
       "message": "BlueSight a redémarré {proxy} il y a moins de 10 minutes. Réessayez dans {minutes} min."
+    },
+    "disconnect_unsupported": {
+      "message": "{proxy} ne sait pas fermer une seule connexion. Ajoutez `disconnect_action: true` au bloc `bluesight:` de sa configuration ESPHome."
+    },
+    "device_not_on_proxy": {
+      "message": "{proxy} ne tient aucune connexion avec {address} : rien n'a été fait."
+    },
+    "disconnect_failed": {
+      "message": "{proxy} est injoignable : rien n'a été déconnecté."
     },
     "owner_unknown": {
       "message": "Aucune intégration unique ne possède {address} : rien ne peut être rechargé ni mis en pause sans risque."
