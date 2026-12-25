@@ -640,11 +640,11 @@ proxies.
   per-device timeline (0.11), and a per-proxy one, opened by tapping a ring
   (0.12). Release notes are on the
   [releases page](https://github.com/dasimon135/ha-bluesight/releases).
-- **v2: self-healing, partly shipped (0.13.0).** Fixes on request through public
+- **v2: self-healing, partly shipped (0.13.0, 0.14.0).** Fixes on request through public
   Home Assistant mechanisms only: restart a proxy, reload, pause or resume the
   integration that owns a device, from a Repair, the card, an action or a phone.
-  Then a finer one, through the optional ESPHome component: closing one
-  connection on one proxy. Still to come: removing a pairing key on one proxy,
+  Then, in 0.14.0, a finer one through the optional ESPHome component: closing
+  one connection on one proxy. Still to come: removing a pairing key on one proxy,
   whose mechanism is not decided yet. Nothing will run without a person asking.
 
 ## Known limitations
