@@ -30,7 +30,7 @@ from custom_components.bluesight.remedy_issues import remedy_placeholders
 from custom_components.bluesight.window import FailureWindow
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
@@ -77,7 +77,9 @@ def world(hass: HomeAssistant):
             name=f"Thermostat {address[-2:]}",
         )
 
-    esphome = MockConfigEntry(domain="esphome", title="atome")
+    esphome = MockConfigEntry(
+        domain="esphome", title="Atome Buanderie", data={"device_name": "atome-buanderie"}
+    )
     esphome.add_to_hass(hass)
     proxy = devices.async_get_or_create(
         config_entry_id=esphome.entry_id,
@@ -294,12 +296,13 @@ async def test_describe_proxy_offers_a_restart_and_counts_its_devices(world) -> 
 async def test_describe_device_names_its_owner_and_says_if_paused(world) -> None:
     assert proxy_actions.describe_device(world.hass, world.coordinator, DEV) == {
         "owner": "Madoka", "paused": False, "devices": 2, "reason": "",
+        "disconnect": [],
     }
     world.coordinator.ledger.pause(world.owner.entry_id, [DEV, DEV2])
     assert proxy_actions.describe_device(world.hass, world.coordinator, DEV)["paused"]
     assert proxy_actions.describe_device(
         world.hass, world.coordinator, "11:11:11:11:11:11"
-    ) == {"owner": "", "paused": False, "devices": 0, "reason": "owner_unknown"}
+    ) == {"owner": "", "paused": False, "devices": 0, "reason": "owner_unknown", "disconnect": []}
 
 
 # --- what the remedy Repair says --------------------------------------------
@@ -413,3 +416,117 @@ async def test_describe_paused_lists_each_paused_owner_once(world) -> None:
         # not offered: its Resume could only be refused.
         {"owner": "Madoka", "address": DEV, "devices": 2},
     ]
+
+
+# --- closing one connection -------------------------------------------------
+
+ACTION = "atome_buanderie_bluesight_disconnect"
+
+
+async def test_disconnect_calls_the_nodes_own_action(world) -> None:
+    """Named after the node ("atome-buanderie"), never after the title."""
+    calls = async_mock_service(world.hass, "esphome", ACTION)
+    await proxy_actions.async_disconnect_device(
+        world.hass, world.coordinator, PROXY.lower(), DEV.lower(), GHOST.key
+    )
+    assert [c.data for c in calls] == [{"address": DEV}]
+    ledger = world.coordinator.ledger
+    assert ledger.quiet_addresses() == {DEV}
+    assert ledger.disconnect_tried(PROXY, DEV)
+    # The link is not down yet: a snapshot now would still see the slot.
+    world.coordinator.async_request_refresh.assert_not_awaited()
+
+
+async def test_the_disconnect_is_booked_before_it_is_sent(world) -> None:
+    seen: list[set[str]] = []
+
+    async def _disconnect(call):
+        seen.append(world.coordinator.ledger.quiet_addresses())
+
+    world.hass.services.async_register("esphome", ACTION, _disconnect)
+    await proxy_actions.async_disconnect_device(
+        world.hass, world.coordinator, PROXY, DEV
+    )
+    assert seen == [{DEV}]
+
+
+async def test_a_proxy_without_the_action_is_refused(world) -> None:
+    async_mock_service(world.hass, "esphome", "another_node_bluesight_disconnect")
+    err = await _refused(
+        proxy_actions.async_disconnect_device(world.hass, world.coordinator, PROXY, DEV)
+    )
+    assert err.translation_key == "disconnect_unsupported"
+    assert err.translation_placeholders == {"proxy": "Atome Buanderie"}
+    assert world.coordinator.ledger.quiet_addresses() == set()
+
+
+async def test_disconnect_refuses_an_unknown_proxy_and_a_resolved_incident(world) -> None:
+    calls = async_mock_service(world.hass, "esphome", ACTION)
+    err = await _refused(
+        proxy_actions.async_disconnect_device(
+            world.hass, world.coordinator, "11:11:11:11:11:11", DEV
+        )
+    )
+    assert err.translation_key == "proxy_unknown"
+    err = await _refused(
+        proxy_actions.async_disconnect_device(
+            world.hass, world.coordinator, PROXY, DEV, "ghost_slot:gone"
+        )
+    )
+    assert err.translation_key == "incident_resolved"
+    assert calls == []
+
+
+async def test_a_device_the_proxy_does_not_hold_is_refused(world) -> None:
+    calls = async_mock_service(world.hass, "esphome", ACTION)
+    err = await _refused(
+        proxy_actions.async_disconnect_device(
+            world.hass, world.coordinator, PROXY, "11:11:11:11:11:11"
+        )
+    )
+    assert err.translation_key == "device_not_on_proxy"
+    assert calls == []
+
+
+async def test_a_proxy_that_does_not_answer_leaves_nothing_on_record(world) -> None:
+    async def _fail(call):
+        raise HomeAssistantError("not connected")
+
+    world.hass.services.async_register("esphome", ACTION, _fail)
+    err = await _refused(
+        proxy_actions.async_disconnect_device(world.hass, world.coordinator, PROXY, DEV)
+    )
+    assert err.translation_key == "disconnect_failed"
+    assert world.coordinator.ledger.quiet_addresses() == set()
+    assert not world.coordinator.ledger.disconnect_tried(PROXY, DEV)
+
+
+async def test_the_disconnect_is_offered_once_then_gives_way_to_the_restart(world) -> None:
+    def remedy():
+        return remedy_for(
+            GHOST,
+            lambda s, a: proxy_actions.can_disconnect(
+                world.hass, world.coordinator, s, a
+            ),
+        )
+
+    assert remedy().action == "restart_proxy"
+    async_mock_service(world.hass, "esphome", ACTION)
+    assert remedy().action == "disconnect_device"
+    assert remedy_placeholders(world.hass, world.coordinator, GHOST, remedy()) == {
+        "device": "Madoka salon", "proxy": "Atome Buanderie",
+    }
+    await proxy_actions.async_disconnect_device(
+        world.hass, world.coordinator, PROXY, DEV
+    )
+    assert remedy().action == "restart_proxy"
+
+
+async def test_the_card_may_disconnect_even_a_device_nobody_owns(world) -> None:
+    async_mock_service(world.hass, "esphome", ACTION)
+    orphan = "11:11:11:11:11:11"
+    world.coordinator.data.proxies[0].allocated.append(orphan)
+    for address in (DEV, orphan):
+        said = proxy_actions.describe_device(world.hass, world.coordinator, address)
+        assert said["disconnect"] == [{"source": PROXY, "proxy": "Atome Buanderie"}]
+    assert said["owner"] == ""

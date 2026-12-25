@@ -100,6 +100,7 @@ ATTR_SOURCE = "source"
 #: The actions BlueSight can take on request. Also the values of an event's
 #: ``remedy`` field, so an automation can call ``bluesight.<remedy>`` directly.
 SERVICE_RESTART_PROXY = "restart_proxy"
+SERVICE_DISCONNECT_DEVICE = "disconnect_device"
 SERVICE_RELOAD_OWNER = "reload_owner"
 SERVICE_PAUSE_OWNER = "pause_owner"
 SERVICE_RESUME_OWNER = "resume_owner"

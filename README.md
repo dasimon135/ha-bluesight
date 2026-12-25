@@ -17,8 +17,8 @@ the device holding each one, and flags the three ways they go wrong.
 > **What it does on its own:** nothing. BlueSight reads, and acts only when
 > you ask it to: it can restart a proxy, or reload or pause the integration that
 > owns a device, from a Repair, the card, an action or a phone notification. It
-> never singles out one connection and never touches a pairing. It needs no
-> firmware reflash and installs through HACS like any other integration.
+> never touches a pairing. It needs no firmware reflash (an optional ESPHome
+> component adds more, including closing a single connection) and installs through HACS like any other integration.
 
 ![The BlueSight card in its rings layout: five Bluetooth proxies as rings of connection slots, coloured by how well each device is heard, then the devices as tiles](https://raw.githubusercontent.com/dasimon135/ha-bluesight/main/docs/images/card_en.png)
 
@@ -97,9 +97,9 @@ It surfaces the state as:
   and a per-device detail, plus a zero-JavaScript native-card fallback. See
   [Dashboard](#dashboard).
 
-Detection is **read-only**. BlueSight never frees a slot, forces an unbond, or
-reflashes anything. The few things it can do, restart a proxy or reload or pause
-an integration, it does only when a person asks: see
+Detection is **read-only**. BlueSight never frees a slot on its own, forces an
+unbond, or reflashes anything. The few things it can do, restart a proxy, close
+one connection, or reload or pause an integration, it does only when a person asks: see
 [Fixing from BlueSight](#fixing-from-bluesight).
 
 ### Which proxy, and why
@@ -199,8 +199,9 @@ state — and **what is in a proxy's bond store**, which lives in that proxy's N
 flash and is not exposed over the ESPHome API at all.
 
 An optional ESPHome component closes both gaps. It is a passive observer on the
-proxy's BLE event stream that opens no connection and writes no bond. The
-component only observes, and it publishes three text
+proxy's BLE event stream that opens no connection and writes no bond. Unless you
+turn on its [disconnect action](docs/esphome-component.md#closing-one-connection-on-request),
+it only observes, and it publishes three text
 sensors of raw facts: SMP failure counts, the bond list, and per-connection idle
 time. It reaches no verdicts; the integration does, which is why a retune is an
 options change and not a reflash. Two diagnoses become possible:
@@ -266,6 +267,7 @@ Open the integration's **Configure** dialog to tune:
 | Action | What it does |
 | --- | --- |
 | `bluesight.restart_proxy` | Presses the restart button of a proxy (fields: `source`, and optionally `incident_key`). Every device it serves loses its connection while it reboots, for well under a minute. Refused within 10 minutes of the last restart BlueSight asked for, and when the proxy has no single restart button. **Admin only.** |
+| `bluesight.disconnect_device` | Closes the connection one proxy holds to one device (fields: `source`, `address`, and optionally `incident_key`). The other devices on the proxy keep theirs, and the device's integration is free to reconnect. Needs the [BlueSight ESPHome component](docs/esphome-component.md#closing-one-connection-on-request) on that proxy with `disconnect_action: true`; refused otherwise. **Admin only.** |
 | `bluesight.reload_owner` | Reloads the integration that owns a Bluetooth device (fields: `address`, optionally `incident_key`). **Admin only.** |
 | `bluesight.pause_owner` | Unloads that integration, so it stops trying to connect (fields: `address`, optionally `incident_key`). Every device it owns stops with it. A Home Assistant restart resumes it, so a pause cannot be forgotten for good. **Admin only.** |
 | `bluesight.resume_owner` | Sets an integration BlueSight paused up again (field: `address`). **Admin only.** |
@@ -290,8 +292,8 @@ is a real case: ignore the Repair and it stays ignored. See
 [saturation](#saturation-is-measured-and-only-a-repair-judges-it) for where the
 line comes from.
 
-**An incident BlueSight can fix** gets a Repair offering the fix: restart the
-proxy holding a stuck slot, or pause the integration behind a pairing storm. Its
+**An incident BlueSight can fix** gets a Repair offering the fix: close a stuck
+connection or restart the proxy holding it, or pause the integration behind a pairing storm. Its
 confirmation names what will stop, and it closes when the incident resolves.
 **A paused integration** gets one too, for as long as the pause lasts, with a
 button to resume it. See [Fixing from BlueSight](#fixing-from-bluesight).
@@ -319,8 +321,8 @@ resolves, so an automation is told instead of having to watch
 | `evidence` | `smp` when a proxy measured it, `heuristic` when it was inferred |
 | `key` | the incident's identity: it stays the same while the numbers in `detail` move |
 | `initial` | `true` when the incident was already open before BlueSight started looking |
-| `remedy` | the action BlueSight offers for it, `restart_proxy` or `pause_owner`, or `""` when there is none (see [Fixing from BlueSight](#fixing-from-bluesight)) |
-| `remedy_target` | what that action acts on: the proxy's `source` for a restart, the device's `address` for a pause; `""` when there is no remedy |
+| `remedy` | the action BlueSight offers for it, `restart_proxy`, `disconnect_device` or `pause_owner`, or `""` when there is none (see [Fixing from BlueSight](#fixing-from-bluesight)) |
+| `remedy_target` | what that action acts on: the proxy's `source` for a restart or a disconnect (the device to disconnect is the event's `address`), the device's `address` for a pause; `""` when there is no remedy |
 
 ```yaml
 triggers:
@@ -356,15 +358,16 @@ want the news:
 
 ### Fixing from BlueSight
 
-BlueSight can restart a proxy, and reload, pause or resume the integration that
+BlueSight can restart a proxy, close one connection, and reload, pause or resume the integration that
 owns a device. **Nothing runs on its own.** Every action is asked for by a
-person, from one of four places that all go through the same four actions and
+person, from one of four places that all go through the same actions and
 so refuse for the same reasons:
 
 - a **Repair**, raised for an incident with a fix, which names everything the
   action will stop before you confirm;
 - the **card**: a proxy's detail offers *Restart proxy*, a device's detail
-  *Reload* and *Pause*. A paused device holds no slot and so has no tile: what
+  *Reload* and *Pause*, and *Disconnect from* the proxy holding it where that
+  proxy can. A paused device holds no slot and so has no tile: what
   BlueSight paused is listed under the incidents instead, each with *Resume*.
   A first click turns the button into *Confirm?*, the second does it. Shown to
   admins only;
@@ -375,13 +378,18 @@ Which fix for which incident:
 
 | Incident | Fix offered | Why |
 | --- | --- | --- |
-| `ghost_slot` | restart the proxy holding the slot | a restart is the only public way to free a stuck slot |
-| `deadlock` | restart one of its two proxies, always the same one | until a finer action exists |
+| `ghost_slot` | close that connection, or restart the proxy holding the slot | closing it leaves the proxy's other devices alone, but needs the ESPHome component; a restart works without it |
+| `deadlock` | the same, on one of its two proxies, always the same one | freeing either side ends the duplicate |
 | `proxy_stalled` | restart that proxy | it has stopped hearing anything |
 | `storm` | pause the owning integration, never reload it | a reload starts new pairing attempts and keeps a refusing device blocked |
 | `bond_lost` | none | the cure is a re-pair through that proxy, which only the owning integration can run |
 | `proxy_offline` | none | the proxy cannot hear a restart |
 | `proxy_reboot_storm` | none | restarts are the symptom |
+
+**Closing one connection needs the ESPHome component**, with its
+[`disconnect_action`](docs/esphome-component.md#closing-one-connection-on-request)
+turned on. If the incident is still open after a disconnect, the fix offered for
+the next 30 minutes is the restart.
 
 **Restarting needs a restart button on the proxy.** BlueSight presses the
 proxy's own ESPHome `restart` button, so the proxy's configuration needs one:
@@ -409,13 +417,13 @@ rather than guessed at, and gets no Repair.
 - A pause is an unload, not a disable: a Home Assistant restart ends it.
   Deleting BlueSight ends every pause it applied.
 - BlueSight does not read its own actions back as faults. The reboot it asked
-  for raises no **reboot storm** and no **proxy offline**, and a reloaded or
-  paused device raises no storm or ghost slot.
+  for raises no **reboot storm** and no **proxy offline**, and a disconnected,
+  reloaded or paused device raises no storm or ghost slot.
 
 **On your phone.** The blueprint
 [`incident_actionable.yaml`](blueprints/automation/bluesight/incident_actionable.yaml)
 sends new incidents to a phone running the Companion app, with a *Restart
-proxy* button when that is the fix. A pause is never one tap from a phone: its
+proxy* or *Disconnect device* button when that is the fix. A pause is never one tap from a phone: its
 button opens Settings > Repairs instead, where what it stops is listed. An
 incident is sent only once it has stayed open for the *Hold-off* (2 minutes by
 default, 0 to send at once): a slot can look stuck for a few seconds and clear
@@ -635,9 +643,9 @@ proxies.
 - **v2: self-healing, partly shipped (0.13.0).** Fixes on request through public
   Home Assistant mechanisms only: restart a proxy, reload, pause or resume the
   integration that owns a device, from a Repair, the card, an action or a phone.
-  Still to come: finer actions, such as dropping one connection or removing a
-  pairing key on one proxy, whose mechanism is not decided yet. Nothing will run
-  without a person asking.
+  Then a finer one, through the optional ESPHome component: closing one
+  connection on one proxy. Still to come: removing a pairing key on one proxy,
+  whose mechanism is not decided yet. Nothing will run without a person asking.
 
 ## Known limitations
 

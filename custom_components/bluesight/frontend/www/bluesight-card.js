@@ -220,6 +220,7 @@ const EMBEDDED_EN = {
   "card.detail.now": "now",
   "card.dialog.close": "Close",
   "card.action.restart": "Restart proxy",
+  "card.action.disconnect": "Disconnect from {proxy}",
   "card.action.reload": "Reload",
   "card.action.pause": "Pause",
   "card.action.resume": "Resume",
@@ -1216,8 +1217,8 @@ class BlueSightCard extends HTMLElement {
   }
 
   /**
-   * The detail's actions: restart a proxy; reload, pause or resume the
-   * integration that owns a device. What may be offered is asked for, by the
+   * The detail's actions: restart a proxy; disconnect a device from the proxy
+   * holding it; reload, pause or resume the integration that owns it. What may be offered is asked for, by the
    * same checks the action itself runs, so the card never shows a button that
    * is certain to be refused.
    *
@@ -1252,16 +1253,32 @@ class BlueSightCard extends HTMLElement {
       .catch(() => {});
   }
 
-  /** The `[service, label key]` pairs to offer, from the backend's answer. */
+  /**
+   * What to offer, from the backend's answer: `[service, label key, label
+   * params, extra data]`, the last two only where the action needs them.
+   *
+   * A device held by a proxy that can close one connection gets a Disconnect
+   * naming that proxy, whether or not anything here owns the device: a slot
+   * held for a device nobody owns is the one most worth freeing.
+   */
   _offeredActions(target, info) {
     if (!info.admin) return [];
     if ("source" in target) {
       return info.restart ? [["restart_proxy", "card.action.restart"]] : [];
     }
-    if (!info.owner) return [];
+    const disconnect = (Array.isArray(info.disconnect) ? info.disconnect : []).map(
+      ({ source, proxy }) => [
+        "disconnect_device",
+        "card.action.disconnect",
+        { proxy: String(proxy || source) },
+        { source: String(source) },
+      ]
+    );
+    if (!info.owner) return disconnect;
     return info.paused
-      ? [["resume_owner", "card.action.resume"]]
+      ? [["resume_owner", "card.action.resume"], ...disconnect]
       : [
+          ...disconnect,
           ["reload_owner", "card.action.reload"],
           ["pause_owner", "card.action.pause"],
         ];
@@ -1281,11 +1298,11 @@ class BlueSightCard extends HTMLElement {
     const note = document.createElement("div");
     note.className = "detail-note";
     note.textContent = message;
-    for (const [service, key] of offered) {
-      const button = this._confirmButton(key, () => {
+    for (const [service, key, params, extra] of offered) {
+      const button = this._confirmButton(this._t(key, params), () => {
         note.textContent = "";
         this._hass
-          .callService("bluesight", service, { ...target })
+          .callService("bluesight", service, { ...target, ...extra })
           .then(() => {
             if (token !== this._detailToken) return;
             this._loadActions(body, target, token, host, this._t("card.action.done"));
@@ -1302,29 +1319,29 @@ class BlueSightCard extends HTMLElement {
   }
 
   /**
-   * A button that runs `run` on its second click. The first click only turns
+   * A button reading `label` that runs `run` on its second click. The first click only turns
    * its label into "Confirm?" for a few seconds; a second click within them
    * runs it, and after them the button is back to where it started. Never the
    * browser's `confirm()`, which blocks the whole page.
    */
-  _confirmButton(key, run) {
+  _confirmButton(label, run) {
     const button = document.createElement("button");
     button.className = "detail-action";
     button.setAttribute("type", "button");
-    button.textContent = this._t(key);
+    button.textContent = label;
     let armed = null;
     button.addEventListener("click", () => {
       if (armed === null) {
         button.textContent = this._t("card.action.confirm");
         armed = setTimeout(() => {
           armed = null;
-          button.textContent = this._t(key);
+          button.textContent = label;
         }, CONFIRM_MS);
         return;
       }
       clearTimeout(armed);
       armed = null;
-      button.textContent = this._t(key);
+      button.textContent = label;
       run();
     });
     return button;
@@ -1364,7 +1381,7 @@ class BlueSightCard extends HTMLElement {
       name.textContent = String(item.owner || item.address || "");
       const note = document.createElement("div");
       note.className = "detail-note";
-      const button = this._confirmButton("card.action.resume", () => {
+      const button = this._confirmButton(this._t("card.action.resume"), () => {
         note.textContent = "";
         hass
           .callService("bluesight", "resume_owner", { address: String(item.address) })

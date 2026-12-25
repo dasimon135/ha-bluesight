@@ -151,3 +151,28 @@ def test_unloading_takes_every_issue_with_it(monkeypatch):
     assert sorted(fake.deleted) == sorted(
         [f"remedy_{key_slug(GHOST.key)}", "owner_paused_entry1"]
     )
+
+
+def test_a_disconnect_repair_carries_the_device_and_its_proxy(monkeypatch):
+    issues, fake = _issues(monkeypatch)
+    said = {"device": "Madoka", "proxy": "Atome Buanderie"}
+    offers = remedy_offers([GHOST], lambda i, r: said, lambda s, a: True)
+    issues.async_update(offers, {}, str)
+    (issue,) = fake.created.values()
+    assert issue["translation_key"] == "remedy_disconnect_device"
+    assert issue["translation_placeholders"] == said
+    assert issue["data"] == {
+        "action": "disconnect_device", "target": PROXY, "address": DEV,
+        "incident_key": GHOST.key, **said,
+    }
+
+
+def test_a_disconnect_that_changed_nothing_turns_the_repair_into_a_restart(monkeypatch):
+    issues, fake = _issues(monkeypatch)
+    for can in (True, False):
+        issues.async_update(
+            remedy_offers([GHOST], _says, lambda s, a, can=can: can), {}, str
+        )
+    (issue,) = fake.created.values()
+    assert issue["translation_key"] == "remedy_restart_proxy"
+    assert "address" not in issue["data"]

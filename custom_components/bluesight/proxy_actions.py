@@ -1,4 +1,4 @@
-"""Restart a proxy, reload, pause or resume the integration that owns a device.
+"""Restart a proxy, disconnect a device, or reload, pause or resume its owner.
 
 The only code in BlueSight that acts on the network. Four surfaces reach it --
 the ``bluesight.*`` actions, the Repairs, the card through ``bluesight/actions``
@@ -6,9 +6,11 @@ and, through those actions, the phone blueprint -- so every check and every
 refusal is written once, here, and they all say the same thing.
 
 Public Home Assistant mechanisms only: a proxy is restarted by pressing its
-own ESPHome restart button, an owner is reloaded, unloaded or set up again
-through the config-entry API. Nothing reaches into another integration's
-internals. See ``docs/plans/2026-12-12-v2-proxy-actions-design.md``.
+own ESPHome restart button, one connection is closed by the action BlueSight's
+ESPHome component adds where its user turned that on, an owner is reloaded,
+unloaded or set up again through the config-entry API. Nothing reaches
+into another integration's internals. See
+``docs/plans/2026-12-12-v2-proxy-actions-design.md``.
 
 Every refusal is a translated :class:`ServiceValidationError`. Its
 ``translation_key`` doubles as the Repair flows' abort reason and as the
@@ -27,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
@@ -35,6 +37,8 @@ from .action_ledger import ActionLedger
 from .const import DOMAIN
 from .device_index import (
     ble_addresses,
+    device_entries,
+    disconnect_action,
     owner_of_address,
     registry_devices,
     restart_button,
@@ -106,6 +110,54 @@ def _restart_entity(
     return entity_id
 
 
+def _disconnect_service(
+    hass: HomeAssistant, coordinator: BlueSightCoordinator, source: str
+) -> str:
+    """The ESPHome action that closes a connection on ``source``; raises if the
+    proxy does not have it."""
+    device_id = coordinator.proxy_device_id_for(source)
+    device = dr.async_get(hass).async_get(device_id) if device_id else None
+    if device is None:
+        raise refusal("proxy_unknown", source=source)
+    for entry_id in sorted(device_entries(device)):
+        entry = hass.config_entries.async_get_entry(entry_id)
+        if entry is None or entry.domain != "esphome":
+            continue
+        # The node name as ESPHome last reported it, which the action is named
+        # after. The entry's title is the friendly name and would not do.
+        node = entry.data.get("device_name")
+        if node and hass.services.has_service("esphome", disconnect_action(node)):
+            return disconnect_action(node)
+    raise refusal("disconnect_unsupported", proxy=_proxy_name(coordinator, source))
+
+
+def _holders(coordinator: BlueSightCoordinator, address: str) -> list[str]:
+    """The proxies holding a slot for ``address`` right now, sorted."""
+    data = coordinator.data
+    return sorted(
+        normalize_address(p.source)
+        for p in (data.proxies if data is not None else [])
+        if address in {normalize_address(a) for a in p.allocated}
+    )
+
+
+def can_disconnect(
+    hass: HomeAssistant, coordinator: BlueSightCoordinator, source: str, address: str
+) -> bool:
+    """Whether closing this connection is the remedy to offer for it.
+
+    No once it was just tried: an incident still open after that needs the
+    restart, and :func:`.incident_policy.remedy_for` falls back to it.
+    """
+    if coordinator.ledger.disconnect_tried(source, address):
+        return False
+    try:
+        _disconnect_service(hass, coordinator, normalize_address(source))
+    except ServiceValidationError:
+        return False
+    return True
+
+
 def _owner(
     hass: HomeAssistant, coordinator: BlueSightCoordinator, address: str
 ) -> ConfigEntry:
@@ -164,6 +216,45 @@ async def async_restart_proxy(
         "button", "press", {"entity_id": entity_id}, blocking=True
     )
     await coordinator.async_request_refresh()
+
+
+async def async_disconnect_device(
+    hass: HomeAssistant,
+    coordinator: BlueSightCoordinator,
+    source: str,
+    address: str,
+    incident_key: str | None = None,
+) -> None:
+    """Close the connection proxy ``source`` holds to ``address``.
+
+    Every other device on the proxy keeps its connection. Nothing keeps this
+    one away either: the integration that owns it is free to reconnect.
+    """
+    source = normalize_address(source)
+    address = normalize_address(address)
+    _check_incident(coordinator, incident_key)
+    action = _disconnect_service(hass, coordinator, source)
+    if source not in _holders(coordinator, address):
+        raise refusal(
+            "device_not_on_proxy",
+            address=address, proxy=_proxy_name(coordinator, source),
+        )
+    coordinator.ledger.record_disconnect(source, address)
+    try:
+        await hass.services.async_call(
+            "esphome", action, {"address": address}, blocking=True
+        )
+    except HomeAssistantError as err:
+        # Never reached the proxy: neither a reason to look away from the
+        # device, nor an attempt that makes a restart the next thing to offer.
+        coordinator.ledger.forget_disconnect(source, address)
+        raise refusal(
+            "disconnect_failed", proxy=_proxy_name(coordinator, source)
+        ) from err
+    # No refresh, unlike the others. The action returns before the link is
+    # down, so a snapshot taken here would still see the slot held, just after
+    # an attempt, and offer a restart for a moment. The release itself pushes
+    # a snapshot.
 
 
 async def async_reload_owner(
@@ -313,8 +404,21 @@ def describe_device(
     hass: HomeAssistant, coordinator: BlueSightCoordinator, address: str
 ) -> dict[str, Any]:
     """What the card may offer for a device: who owns it, whether BlueSight
-    paused that owner, and how many devices the owner covers."""
+    paused that owner, how many devices the owner covers, and the proxies
+    whose connection to it BlueSight can close.
+
+    The last does not depend on the owner: a device no integration here owns
+    can still be holding a slot."""
     address = normalize_address(address)
+    disconnect = []
+    for source in _holders(coordinator, address):
+        try:
+            _disconnect_service(hass, coordinator, source)
+        except ServiceValidationError:
+            continue
+        disconnect.append(
+            {"source": source, "proxy": _proxy_name(coordinator, source)}
+        )
     try:
         entry = _owner(hass, coordinator, address)
     except ServiceValidationError as err:
@@ -323,10 +427,12 @@ def describe_device(
             "paused": False,
             "devices": 0,
             "reason": err.translation_key or "",
+            "disconnect": disconnect,
         }
     return {
         "owner": entry.title,
         "paused": coordinator.ledger.entry_paused(entry.entry_id),
         "devices": len(_entry_devices(hass, entry.entry_id)),
         "reason": "",
+        "disconnect": disconnect,
     }

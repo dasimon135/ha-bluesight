@@ -21,8 +21,20 @@ from typing import TYPE_CHECKING
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 
-from .const import DOMAIN, SERVICE_PAUSE_OWNER, SERVICE_RESTART_PROXY
-from .incident_policy import Remedy, dedupe_incidents, key_slug, remedy_for
+from .const import (
+    DOMAIN,
+    SERVICE_DISCONNECT_DEVICE,
+    SERVICE_PAUSE_OWNER,
+    SERVICE_RESTART_PROXY,
+)
+from .incident_policy import (
+    CanDisconnect,
+    Remedy,
+    cannot_disconnect,
+    dedupe_incidents,
+    key_slug,
+    remedy_for,
+)
 from .model import Incident, normalize_address
 from .proxy_actions import describe_device, describe_proxy
 
@@ -46,7 +58,9 @@ class RemedyOffer:
 
 
 def remedy_offers(
-    incidents: list[Incident], placeholders: Placeholders
+    incidents: list[Incident],
+    placeholders: Placeholders,
+    can_disconnect: CanDisconnect = cannot_disconnect,
 ) -> dict[str, RemedyOffer]:
     """The incidents a Repair is offered for, by incident key.
 
@@ -57,7 +71,7 @@ def remedy_offers(
     """
     offers: dict[str, RemedyOffer] = {}
     for incident in dedupe_incidents(incidents):
-        remedy = remedy_for(incident)
+        remedy = remedy_for(incident, can_disconnect)
         if remedy is None:
             continue
         said = placeholders(incident, remedy)
@@ -96,6 +110,13 @@ def remedy_placeholders(
         return {
             "proxy": data.proxy_display_names.get(remedy.target, remedy.target),
             "devices": str(max(0, described["devices"] - (1 if own else 0))),
+        }
+    if remedy.action == SERVICE_DISCONNECT_DEVICE:
+        # Only ever the remedy where the proxy has the action: `remedy_for`
+        # asked before choosing it.
+        return {
+            "device": data.device_names.get(remedy.address) or remedy.address,
+            "proxy": data.proxy_display_names.get(remedy.target, remedy.target),
         }
     if remedy.action == SERVICE_PAUSE_OWNER:
         described = describe_device(hass, coordinator, remedy.target)
@@ -144,6 +165,7 @@ class RemedyIssues:
                     "action": remedy.action,
                     "target": remedy.target,
                     "incident_key": key,
+                    **({"address": remedy.address} if remedy.address else {}),
                     **said,
                 },
             }

@@ -13,7 +13,12 @@ from __future__ import annotations
 from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
-from .incident_policy import dedupe_incidents, event_payload
+from .incident_policy import (
+    CanDisconnect,
+    cannot_disconnect,
+    dedupe_incidents,
+    event_payload,
+)
 from .model import Incident
 
 #: Fired once when an incident opens and once when it resolves.
@@ -53,6 +58,7 @@ class IncidentEvents:
         incidents: list[Incident],
         device_names: dict[str, str],
         proxy_names: dict[str, str],
+        can_disconnect: CanDisconnect = cannot_disconnect,
     ) -> None:
         """Fire ``opened`` for what appeared and ``resolved`` for what went."""
         current = {i.key: i for i in dedupe_incidents(incidents)}
@@ -65,7 +71,7 @@ class IncidentEvents:
             if key in self._open:
                 continue
             payload = event_payload(
-                "opened", incident, device_names, proxy_names, initial
+                "opened", incident, device_names, proxy_names, initial, can_disconnect
             )
             self._open[key] = payload
             self.hass.bus.async_fire(EVENT_INCIDENT, payload)

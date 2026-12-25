@@ -122,6 +122,7 @@
   "card.age.hours": "{value} h",
   "notify.remedy_hint": "Une correction est proposée dans Paramètres > Réparations.",
   "card.action.restart": "Redémarrer le proxy",
+  "card.action.disconnect": "Déconnecter de {proxy}",
   "card.action.reload": "Recharger",
   "card.action.pause": "Mettre en pause",
   "card.action.resume": "Relancer",

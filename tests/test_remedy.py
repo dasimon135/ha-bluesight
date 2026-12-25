@@ -52,3 +52,38 @@ def test_every_kind_is_decided():
     """A new kind must be added here on purpose, not fall through by accident."""
     for kind in IncidentKind:
         remedy_for(Incident(kind, DEV, [P1]))  # must not raise
+
+
+# --- where the proxy can close one connection -------------------------------
+
+
+def test_a_ghost_slot_is_disconnected_where_the_proxy_can():
+    asked = []
+
+    def can(source, address):
+        asked.append((source, address))
+        return True
+
+    inc = Incident(IncidentKind.GHOST_SLOT, DEV, [P1.lower()])
+    assert remedy_for(inc, can) == Remedy("disconnect_device", P1, DEV.upper())
+    assert asked == [(P1, DEV.upper())]
+
+
+def test_a_deadlock_is_disconnected_on_whichever_proxy_can():
+    """Freeing either side ends the duplicate, so the one that can do it
+    without a restart is preferred over the first in order."""
+    inc = Incident(IncidentKind.DEADLOCK, DEV, [P1, P2])
+    assert remedy_for(inc, lambda s, a: True).target == P2
+    assert remedy_for(inc, lambda s, a: s == P1) == Remedy(
+        "disconnect_device", P1, DEV.upper()
+    )
+    assert remedy_for(inc, lambda s, a: False) == Remedy("restart_proxy", P2)
+
+
+@pytest.mark.parametrize(
+    "kind", [k for k in IncidentKind if k not in (IncidentKind.GHOST_SLOT, IncidentKind.DEADLOCK)]
+)
+def test_no_other_kind_is_ever_answered_with_a_disconnect(kind):
+    """A storm above all: the owner reconnects at once and tries again."""
+    inc = Incident(kind, DEV, [P1])
+    assert remedy_for(inc, lambda s, a: True) == remedy_for(inc)

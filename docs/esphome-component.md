@@ -120,7 +120,10 @@ bluesight:
 ```
 
 Home Assistant then has an `esphome.<proxy>_bluesight_disconnect` action, with
-the device's Bluetooth `address` as its only field.
+the device's Bluetooth `address` as its only field. You rarely need to call it
+yourself: BlueSight finds it, and offers to close a stuck connection from the
+Repair, the card, the phone blueprint and its own admin-only
+`bluesight.disconnect_device` action.
 
 - It goes through the same `bluetooth_proxy` request Home Assistant uses to
   disconnect, so the slot is released and Home Assistant is told.

@@ -131,3 +131,48 @@ async def test_another_incident_resolving_does_not_cancel_this_one(
 
 async def test_a_zero_hold_off_sends_at_once(hass: HomeAssistant) -> None:
     assert len(await _run_actions(hass, hold_off=0)) == 1
+
+
+# --- the button, tapped -------------------------------------------------------
+
+
+@pytest.mark.parametrize("remedy", ["restart_proxy", "disconnect_device"])
+async def test_a_tap_runs_the_remedy_the_incident_came_with(
+    hass: HomeAssistant, remedy
+) -> None:
+    calls = {
+        name: async_mock_service(hass, "bluesight", name)
+        for name in ("restart_proxy", "disconnect_device")
+    }
+    blueprint = Blueprint(
+        load_yaml(str(PATH)), expected_domain="automation", schema=BLUEPRINT_SCHEMA
+    )
+    actions = BlueprintInputs(
+        blueprint,
+        {"use_blueprint": {"path": "x", "input": {"notify_device": "phone"}}},
+    ).async_substitute()["actions"]
+    actions = [a for a in actions if a.get("domain") != "mobile_app"]
+    validated = await async_validate_actions_config(hass, cv.SCRIPT_SCHEMA(actions))
+    script = Script(hass, validated, "tap", "automation")
+    data = {"key": "ghost_slot:K", "address": "DEV", "remedy": remedy, "remedy_target": "PROXY"}
+    run = asyncio.ensure_future(
+        script.async_run(
+            {
+                "trigger": {"event": {"data": data}}, "hold_off": 0,
+                "incident_key": "ghost_slot:K", "remedy": remedy, "action_id": "BLUESIGHT_K",
+            },
+            Context(),
+        )
+    )
+    for _ in range(50):
+        if run.done():
+            break
+        hass.bus.async_fire("mobile_app_notification_action", {"action": "BLUESIGHT_K"})
+        await asyncio.sleep(0.1)
+    await asyncio.wait_for(run, 10)
+    expected = {"source": "PROXY", "incident_key": "ghost_slot:K"}
+    if remedy == "disconnect_device":
+        expected["address"] = "DEV"
+    assert {n: [c.data for c in cs] for n, cs in calls.items()} == {
+        "restart_proxy": [], "disconnect_device": [], remedy: [expected],
+    }

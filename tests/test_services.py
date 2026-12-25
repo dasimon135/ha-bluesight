@@ -1,4 +1,4 @@
-"""The four network actions: admin only, and wired to `proxy_actions`.
+"""The network actions: admin only, and wired to `proxy_actions`.
 
 Needs the ``hass`` fixture, so it runs on CI/Linux only (see
 ``test_config_flow``). The acting itself is tested in ``test_proxy_actions``;
@@ -32,6 +32,10 @@ ADDR = "AA:BB:CC:DD:EE:01"
 CALLS = {
     "restart_proxy": (
         {"source": SOURCE, "incident_key": "k"}, "async_restart_proxy", (SOURCE, "k"),
+    ),
+    "disconnect_device": (
+        {"source": SOURCE, "address": ADDR, "incident_key": "k"},
+        "async_disconnect_device", (SOURCE, ADDR, "k"),
     ),
     "reload_owner": (
         {"address": ADDR, "incident_key": "k"}, "async_reload_owner", (ADDR, "k"),

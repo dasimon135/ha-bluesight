@@ -79,7 +79,7 @@ def test_the_default_kinds_are_exactly_those_with_a_remedy(blueprint) -> None:
     assert offered == {kind.value for kind in IncidentKind}
 
 
-def test_the_only_action_it_ever_runs_is_a_restart(automation) -> None:
+def test_it_only_ever_restarts_a_proxy_or_closes_one_connection(automation) -> None:
     """A pause can stop devices nobody asked about, and a phone has no second
     confirmation: it goes to the Repair, never through this blueprint."""
     called = {
@@ -87,7 +87,7 @@ def test_the_only_action_it_ever_runs_is_a_restart(automation) -> None:
         for node in _walk(automation["actions"])
         if isinstance(node.get("action"), str) and "." in node["action"]
     }
-    assert called == {"bluesight.restart_proxy"}
+    assert called == {"bluesight.restart_proxy", "bluesight.disconnect_device"}
     assert "pause_owner" not in PATH.read_text(encoding="utf-8").replace(
         "remedy == 'pause_owner'", ""
     )
@@ -99,6 +99,18 @@ def test_the_restart_names_the_incident_so_a_late_tap_does_nothing(automation) -
     ]
     assert restart["data"] == {
         "source": "{{ trigger.event.data.remedy_target }}",
+        "incident_key": "{{ trigger.event.data.key }}",
+    }
+
+
+def test_the_disconnect_names_the_proxy_the_device_and_the_incident(automation) -> None:
+    (disconnect,) = [
+        n for n in _walk(automation["actions"])
+        if n.get("action") == "bluesight.disconnect_device"
+    ]
+    assert disconnect["data"] == {
+        "source": "{{ trigger.event.data.remedy_target }}",
+        "address": "{{ trigger.event.data.address }}",
         "incident_key": "{{ trigger.event.data.key }}",
     }
 

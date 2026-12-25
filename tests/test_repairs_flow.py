@@ -29,6 +29,10 @@ RESTART_DATA = {
     "action": "restart_proxy", "target": PROXY, "incident_key": "k",
     "proxy": "Atome Buanderie", "devices": "2",
 }
+DISCONNECT_DATA = {
+    "action": "disconnect_device", "target": PROXY, "address": DEV,
+    "incident_key": "k", "device": "Madoka", "proxy": "Atome Buanderie",
+}
 PAUSE_DATA = {
     "action": "pause_owner", "target": DEV, "incident_key": "k",
     "device": "Madoka", "owner": "Madoka", "devices": "1",
@@ -53,7 +57,10 @@ def acted(monkeypatch):
             calls.append((name, *args))
         return _act
 
-    for name in ("async_restart_proxy", "async_pause_owner", "async_resume_owner"):
+    for name in (
+        "async_restart_proxy", "async_disconnect_device",
+        "async_pause_owner", "async_resume_owner",
+    ):
         monkeypatch.setattr(proxy_actions, name, _recorder(name))
     return calls
 
@@ -82,6 +89,14 @@ async def test_the_restart_is_asked_before_it_is_run(acted):
     done = await flow.async_step_confirm({})
     assert done["type"] == "create_entry"
     assert acted == [("async_restart_proxy", flow.hass, COORDINATOR, PROXY, "k")]
+
+
+async def test_the_disconnect_runs_on_the_proxy_and_the_device(acted):
+    flow = await _flow("remedy_x", DISCONNECT_DATA)
+    await flow.async_step_confirm({})
+    assert acted == [
+        ("async_disconnect_device", flow.hass, COORDINATOR, PROXY, DEV, "k")
+    ]
 
 
 async def test_the_pause_runs_against_the_incident_it_was_offered_for(acted):
@@ -141,5 +156,8 @@ def test_every_refusal_has_a_message_and_an_abort_string(catalogue):
     assert keys  # the pattern still finds them
     strings = json.loads((COMPONENT / catalogue).read_text(encoding="utf-8"))
     assert keys <= set(strings["exceptions"])
-    for issue in ("remedy_restart_proxy", "remedy_pause_owner", "owner_paused"):
+    for issue in (
+        "remedy_restart_proxy", "remedy_disconnect_device",
+        "remedy_pause_owner", "owner_paused",
+    ):
         assert keys <= set(strings["issues"][issue]["fix_flow"]["abort"])
