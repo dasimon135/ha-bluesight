@@ -1,6 +1,6 @@
 # [Intégration] BlueSight : voir ce qui bloque vraiment vos proxys Bluetooth
 
-> **Le premier message du fil en ligne, tel qu'il était le 2026-12-13 (v0.13.0).**
+> **Le premier message du fil en ligne, tel qu'il était le 2026-12-25 (v0.14.0).**
 >
 > https://forum.hacf.fr/t/integration-bluesight-voir-ce-qui-bloque-vraiment-vos-proxys-bluetooth/83183
 >
@@ -33,7 +33,7 @@ Je partage une intégration custom que j'ai écrite pour un problème qui m'a fa
 
 Elle s'appelle `bluesight`.
 
-![image|503x500](upload://sJHj6UEi6DLpIW32IrZVlzbdpRh.png)
+![image|331x500](upload://1qcyy7AAwfMZ9GinA5tIXCQQIXD.png)
 
 
 ## Le problème
@@ -73,7 +73,7 @@ Concrètement vous obtenez :
 - un dump de diagnostic complet à joindre à un rapport de bug
 - une carte Lovelace qui dessine les places en pastilles, **nomme l'appareil qui occupe chacune**, et affiche le fil d'incidents
 
-**La détection ne touche à rien.** BlueSight ne libère jamais une place directement, ne casse pas un appairage, ne reflashe rien. Depuis la 0.13.0, il peut redémarrer un proxy bloqué, ou recharger ou mettre en pause l'intégration d'un appareil qui s'emballe, mais seulement quand vous le demandez : depuis les Réparations, la carte ou une notification sur le téléphone. Jamais tout seul. 🔍
+**La détection ne touche à rien.** BlueSight ne casse pas un appairage et ne reflashe rien. Il peut redémarrer un proxy bloqué, recharger ou mettre en pause l'intégration d'un appareil qui s'emballe et, depuis la 0.14.0, couper une seule connexion si le proxy a le composant ESPHome optionnel. Mais seulement quand vous le demandez : depuis les Réparations, la carte ou une notification sur le téléphone. Jamais tout seul. 🔍
 
 ## Optionnel : de la mesure au lieu d'une estimation
 
@@ -132,13 +132,13 @@ Autant être honnête sur les limites :
 
 - **La détection de tempête reste une estimation sur tout proxy qui ne la mesure pas.** Avec les seules données de HA, aucun compteur SMP brut n'existe, donc je déduis un échec de la seule chose observable : une place rendue alors que l'appareil est indisponible. Un cycle de mesure normal rend aussi sa place, mais laisse ses entités disponibles, donc il n'est pas compté. Bon signal d'alerte, pas un décompte exact. Le composant optionnel le remplace par un vrai comptage — proxy par proxy, donc sur une flotte mixte l'estimation reste active sur chaque nœud non équipé.
 - **Les slots fantômes sont jugés sur l'état des entités pour les appareils que HA connaît, et seulement là où un proxy le mesure pour les autres.** Une place prise par un périphérique que HA ne suit pas est considérée comme vivante plutôt que signalée — volontairement, parce que l'autre signal possible (la présence d'annonces) déclencherait un faux positif sur toute connexion permanente saine. Là où un proxy fait tourner le composant, le silence devient mesurable — mais un silence mesuré n'est pas une preuve non plus : un lien légitimement calme ressemble exactement à un lien bloqué. C'est pour ça que le seuil d'inactivité est un réglage avec un plancher, et pas une constante.
-- **Rien ne part tout seul**, volontairement. Les actions de la 0.13.0 attendent toujours que quelqu'un les demande. Libérer une place précise ou réappairer reste hors de portée.
+- **Rien ne part tout seul**, volontairement. Chaque action attend que quelqu'un la demande. Réappairer un appareil reste hors de portée.
 
 ## La suite
 
 Le composant ESPHome optionnel était l'étape d'après annoncée, et il est sorti en 0.6.0. Deux éléments de son esquisse ne sont pas passés : les compteurs de refus de connexion, toujours possibles, et la RAM Bluetooth, qui relève de la santé du nœud plutôt que de la couche connexion et qu'ESPHome expose déjà tout seul.
 
-Ensuite venait la remédiation guidée. La 0.13.0 en livre la partie simple : redémarrer un proxy, recharger ou mettre en pause l'intégration d'un appareil, toujours à votre demande. Le reste (« libérer cette place », réappairage assisté) attend : il agit plus finement sur votre pile Bluetooth en se fiant à un verdict, et ce socle doit d'abord être juste sur les installations des autres.
+Ensuite venait la remédiation guidée. La 0.13.0 en a livré la partie simple : redémarrer un proxy, recharger ou mettre en pause l'intégration d'un appareil. La 0.14.0 ajoute la coupure d'une seule connexion, avec le composant ESPHome. Toujours à votre demande. Le réappairage assisté attend : il touche aux clés d'appairage, et le diagnostic doit d'abord être juste sur les installations des autres.
 
 ## Retours bienvenus
 

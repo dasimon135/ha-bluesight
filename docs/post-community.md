@@ -1,6 +1,6 @@
 # community.home-assistant.io announcement (English)
 
-> **The opening post of the live thread, as it stood on 2026-12-13 (v0.13.0).**
+> **The opening post of the live thread, as it stood on 2026-12-25 (v0.14.0).**
 >
 > https://community.home-assistant.io/t/bluesight-see-whats-actually-holding-your-bluetooth-proxy-slots/1022461
 > (posted 2026-08-24).
@@ -36,7 +36,7 @@ Home Assistant shows you which devices a Bluetooth proxy can *hear*, but not whi
 
 BlueSight reads the slot data Home Assistant already tracks internally and turns it into diagnostics: **deadlock** (a device connected to two proxies at once — [core issue #176516](https://github.com/home-assistant/core/issues/176516)), **ghost slot**, **pairing storm**, **missing pairing key**, plus proxy offline/stalled/reboot-storm detection. Everything shows up as sensors plus a notification naming the fix, not just an error code. An optional ESPHome component upgrades the heuristics to measured evidence — details in the [README](https://github.com/dasimon135/ha-bluesight#readme).
 
-**Detection is read-only.** Since 0.13.0 BlueSight can also restart a stuck proxy, or reload or pause the integration behind a misbehaving device, but only when you ask: from Repairs, the card or a phone notification. Never on its own.
+**Detection is read-only.** BlueSight can also restart a stuck proxy, reload or pause the integration behind a misbehaving device and, since 0.14.0, close a single connection if the proxy runs the optional ESPHome component. But only when you ask: from Repairs, the card or a phone notification. Never on its own.
 
 **Requirements:** Home Assistant ≥ 2025.7, one or more ESPHome Bluetooth proxies (or local adapters).
 
