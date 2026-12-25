@@ -176,6 +176,8 @@ const EMBEDDED_EN = {
   "card.slot.connections.other": "{count} connections in 24 h",
   "card.slot.proxy_changes.one": "{count} proxy change",
   "card.slot.proxy_changes.other": "{count} proxy changes",
+  "card.slot.usual": "Usually on {proxy}",
+  "card.slot.usual_no_key": "Usually on {proxy}, which has no pairing key for it",
   "card.proxy.last_advert": "last advert {age} ago",
   "card.proxy.last_advert_with_devices.one": "last advert {age} ago · {count} device seen",
   "card.proxy.last_advert_with_devices.other": "last advert {age} ago · {count} devices seen",
@@ -221,6 +223,8 @@ const EMBEDDED_EN = {
   "card.dialog.close": "Close",
   "card.action.restart": "Restart proxy",
   "card.action.disconnect": "Disconnect from {proxy}",
+  "card.action.send_back": "Send back to {proxy}",
+  "card.action.send_back_hint": "Closes this connection. Home Assistant then chooses the proxy, which may be the same one.",
   "card.action.reload": "Reload",
   "card.action.pause": "Pause",
   "card.action.resume": "Resume",
@@ -1178,6 +1182,9 @@ class BlueSightCard extends HTMLElement {
     sub.appendChild(text);
     body.appendChild(sub);
 
+    const usualLine = this._renderUsual(entry.usual);
+    if (usualLine) body.appendChild(usualLine);
+
     const figures = document.createElement("div");
     figures.className = "detail-kv";
     // A figure the card does not have shows a dash and takes the plural, which
@@ -1259,7 +1266,9 @@ class BlueSightCard extends HTMLElement {
    *
    * A device held by a proxy that can close one connection gets a Disconnect
    * naming that proxy, whether or not anything here owns the device: a slot
-   * held for a device nobody owns is the one most worth freeing.
+   * held for a device nobody owns is the one most worth freeing. Where the
+   * backend names the proxy the device is usually on, the same action is
+   * offered as sending it back there, instead and not as well.
    */
   _offeredActions(target, info) {
     if (!info.admin) return [];
@@ -1267,10 +1276,10 @@ class BlueSightCard extends HTMLElement {
       return info.restart ? [["restart_proxy", "card.action.restart"]] : [];
     }
     const disconnect = (Array.isArray(info.disconnect) ? info.disconnect : []).map(
-      ({ source, proxy }) => [
+      ({ source, proxy, send_back: back }) => [
         "disconnect_device",
-        "card.action.disconnect",
-        { proxy: String(proxy || source) },
+        back ? "card.action.send_back" : "card.action.disconnect",
+        { proxy: String(back || proxy || source) },
         { source: String(source) },
       ]
     );
@@ -1297,7 +1306,11 @@ class BlueSightCard extends HTMLElement {
     row.className = "detail-action-row";
     const note = document.createElement("div");
     note.className = "detail-note";
-    note.textContent = message;
+    note.textContent =
+      message ||
+      (offered.some(([, key]) => key === "card.action.send_back")
+        ? this._t("card.action.send_back_hint")
+        : "");
     for (const [service, key, params, extra] of offered) {
       const button = this._confirmButton(this._t(key, params), () => {
         note.textContent = "";
@@ -1747,7 +1760,8 @@ class BlueSightCard extends HTMLElement {
               `@${p.rssi}/${p.quality}/${p.stronger_name}/${p.stronger_rssi}` +
               `/${p.stronger_was_full}` +
               `#${(entry.history || {}).connections}` +
-              `/${(entry.history || {}).proxy_changes}`
+              `/${(entry.history || {}).proxy_changes}` +
+              `~${(entry.usual || {}).name}/${(entry.usual || {}).key_missing}`
             );
           })
           .join(",")}`
@@ -2232,7 +2246,7 @@ class BlueSightCard extends HTMLElement {
    * The devices holding a slot, in the order a person should look at them.
    *
    * A device that changed proxy at least `bounce_threshold` times comes first
-   * (most changes first), then the rest by signal, weakest band and weakest
+   * (most changes first), then one away from its usual proxy, then the rest by signal, weakest band and weakest
    * figure first, then those with no reading, then by name. An offline proxy
    * contributes nothing: its last occupants are not to be believed.
    *
@@ -2258,6 +2272,7 @@ class BlueSightCard extends HTMLElement {
           proxy,
           changes,
           flagged: changes >= threshold,
+          away: this._usualDrawn(entry.usual),
           band: path && band[path.quality] !== undefined ? band[path.quality] : 3,
           rssi: path ? path.rssi : 0,
         });
@@ -2267,6 +2282,7 @@ class BlueSightCard extends HTMLElement {
       (a, b) =>
         Number(b.flagged) - Number(a.flagged) ||
         (a.flagged ? b.changes - a.changes : 0) ||
+        Number(b.away) - Number(a.away) ||
         a.band - b.band ||
         a.rssi - b.rssi ||
         a.label.localeCompare(b.label)
@@ -2350,9 +2366,11 @@ class BlueSightCard extends HTMLElement {
     });
     const pathLine = this._renderPath(entry.path);
     const historyLine = this._renderHistory(entry.history);
+    const usualLine = this._renderUsual(entry.usual);
     tile.setAttribute(
       "title",
-      [label, pathLine && pathLine.textContent, historyLine && historyLine.textContent]
+      [label, pathLine, historyLine, usualLine]
+        .map((part) => (part && part.textContent) || part)
         .filter(Boolean)
         .join(" · ")
     );
@@ -2391,6 +2409,10 @@ class BlueSightCard extends HTMLElement {
     rest.textContent = (row.flagged ? " · " : "") + parts.join(" · ");
     sub.appendChild(rest);
     text.appendChild(sub);
+    if (usualLine) {
+      usualLine.className = "device-sub";
+      text.appendChild(usualLine);
+    }
     tile.appendChild(text);
 
     const series = hourly.get(String(entry.address || "").toUpperCase());
@@ -2590,6 +2612,11 @@ class BlueSightCard extends HTMLElement {
       cell.appendChild(history);
     }
 
+    const usual = this._renderUsual(entry.usual);
+    if (usual) {
+      cell.appendChild(usual);
+    }
+
     if (!entry.device_id) {
       // Its own line, under the address rather than after it: the address is
       // already long enough to wrap on a phone, and a marker that wraps into
@@ -2632,6 +2659,29 @@ class BlueSightCard extends HTMLElement {
       typeof history.connections === "number" &&
       history.connections >= 2
     );
+  }
+
+  /** Whether `_renderUsual` draws a line; the same rule for the sizer. */
+  _usualDrawn(usual) {
+    return Boolean(usual && usual.name);
+  }
+
+  /**
+   * The proxy this device is usually on, or `null` when it is there. A fact in
+   * the muted type of the other lines, never a warning: a device can work
+   * perfectly well on another proxy.
+   */
+  _renderUsual(usual) {
+    if (!this._usualDrawn(usual)) {
+      return null;
+    }
+    const line = document.createElement("div");
+    line.className = "slot-usual";
+    line.textContent = this._t(
+      usual.key_missing ? "card.slot.usual_no_key" : "card.slot.usual",
+      { proxy: String(usual.name) }
+    );
+    return line;
   }
 
   _renderPath(path) {
@@ -2972,6 +3022,10 @@ class BlueSightCard extends HTMLElement {
         font-size: 0.8rem;
         opacity: 0.8;
         font-variant-numeric: tabular-nums;
+      }
+      .slot-usual {
+        font-size: 0.8rem;
+        opacity: 0.8;
       }
       /* The band is carried by a mark before the line, not by the text
          colour: amber text on a light card fails contrast, a dot does not. */
@@ -3610,7 +3664,7 @@ class BlueSightCard extends HTMLElement {
 
   /**
    * How many text lines the rack's labels add beyond each row's first one:
-   * the signal line, the connections line, the "unknown" marker.
+   * the signal line, the connections line, the usual proxy, the "unknown" marker.
    *
    * A row is 20px for a pip and one line of text; every further line in its
    * label pushes it down by ~16px, and a fleet where every row shows a signal
@@ -3629,6 +3683,7 @@ class BlueSightCard extends HTMLElement {
       if (!entry.address && !entry.name) continue;
       if (this._pathDrawn(entry.path)) lines += 1;
       if (this._historyDrawn(entry.history)) lines += 1;
+      if (this._usualDrawn(entry.usual)) lines += 1;
       if (!entry.device_id) lines += 1;
     }
     return lines;

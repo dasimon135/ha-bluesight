@@ -21,15 +21,16 @@ from custom_components.bluesight.action_ledger import ActionLedger
 from custom_components.bluesight.coordinator import BlueSightCoordinator
 from custom_components.bluesight.device_index import DeviceIndex
 from custom_components.bluesight.history import ConnectionHistory
-from custom_components.bluesight.model import IncidentKind
+from custom_components.bluesight.model import IncidentKind, ProxyHealth, ProxySlots
 from custom_components.bluesight.path import PathTracker
 from custom_components.bluesight.storm_signal import ReleaseTracker
-from custom_components.bluesight.telemetry import CounterDeltas
+from custom_components.bluesight.telemetry import CounterDeltas, ProxyTelemetry
 from custom_components.bluesight.telemetry_reader import (
     BONDS_NAME,
     SLOTS_NAME,
     SMP_NAME,
 )
+from custom_components.bluesight.usual_proxy import UsualProxyTracker
 from custom_components.bluesight.window import FailureWindow
 
 
@@ -90,6 +91,7 @@ def _bare_coordinator() -> BlueSightCoordinator:
     c._history = ConnectionHistory(
         86400.0, lambda: coordinator_module.time.monotonic()
     )
+    c._usual_proxy = UsualProxyTracker(lambda: coordinator_module.time.monotonic())
     # Through the module attribute, as `_history`, so a test that pins
     # `time.monotonic` moves the ledger's clock with the snapshot's.
     c.ledger = ActionLedger(lambda: coordinator_module.time.monotonic())
@@ -1369,8 +1371,8 @@ def test_snapshot_names_the_device_holding_each_slot(monkeypatch):
         states={"climate.salon": _FakeState("off")},
     )
     assert c._snapshot().proxies[0].allocated_devices == [
-        {"address": UNKNOWN, "name": "", "device_id": None, "path": None, "history": None},
-        {"address": SALON, "name": "Madoka salon", "device_id": "dev_salon", "path": None, "history": None},
+        {"address": UNKNOWN, "name": "", "device_id": None, "path": None, "history": None, "usual": None},
+        {"address": SALON, "name": "Madoka salon", "device_id": "dev_salon", "path": None, "history": None, "usual": None},
     ]
 
 
@@ -1395,7 +1397,7 @@ def test_a_slot_named_through_a_wifi_mac_is_not_named_at_all(monkeypatch):
         states={},
     )
     named = c._snapshot().proxies[0].allocated_devices
-    assert named[0] == {"address": UNKNOWN, "name": "", "device_id": None, "path": None, "history": None}
+    assert named[0] == {"address": UNKNOWN, "name": "", "device_id": None, "path": None, "history": None, "usual": None}
 
 
 def test_naming_walks_the_device_registry_once_per_snapshot(monkeypatch):
@@ -1663,6 +1665,81 @@ def test_a_clock_that_jumped_backwards_counts_as_no_downtime(monkeypatch):
     new._store = _FakeStore(saved)
     asyncio.run(new._async_load_last_seen())
     assert new.connection_history.observed_s() == 600.0
+
+
+# --- a device away from its usual proxy --------------------------------------
+
+USUAL = "D0:CF:13:0E:C9:2A"
+_DAY = 86_400.0
+
+
+def _away(monkeypatch, *, usual_online=True):
+    """A device held by USUAL for two days, then by PROXY for ten minutes."""
+    now = _clock(monkeypatch)
+    c = _telemetry_coordinator(
+        monkeypatch, entries={}, states={}, allocated=[PERIPHERAL]
+    )
+    c._names = {USUAL: "Proxy Salon"}
+    c._usual_proxy.update([(USUAL, PERIPHERAL)])
+    now[0] += 2 * _DAY
+    c._usual_proxy.update([(USUAL, PERIPHERAL)])
+    if usual_online:
+        [scanner] = c._manager.async_current_scanners()
+        other = type(scanner)()
+        other.source = USUAL
+        c._manager.async_current_scanners = lambda: [scanner, other]
+    c._snapshot()
+    now[0] += 600
+    return c, now
+
+
+def _published(c):
+    [entry] = c._snapshot().proxies[0].allocated_devices
+    return entry["usual"]
+
+
+def test_a_device_away_from_its_usual_proxy_says_which_one(monkeypatch):
+    c, _now = _away(monkeypatch)
+    usual = _published(c)
+    assert usual["source"] == USUAL
+    assert usual["key_missing"] is False
+    assert usual["name"]
+
+
+def test_an_offline_usual_proxy_is_not_named(monkeypatch):
+    """With it gone, being elsewhere is the fleet working as it should."""
+    c, _now = _away(monkeypatch, usual_online=False)
+    assert _published(c) is None
+
+
+def test_a_missing_key_is_said_only_on_evidence(monkeypatch):
+    c, _now = _away(monkeypatch)
+    proxies = [ProxySlots(PROXY, "Kitchen", 3, 2, [PERIPHERAL])]
+    health = [ProxyHealth(USUAL, "Salon", True, True, 1.0, 0)]
+
+    def missing(*telemetry):
+        [proxy] = c._with_usual(proxies, health, list(telemetry), {})
+        return proxy.usuals[PERIPHERAL]["key_missing"]
+
+    here = ProxyTelemetry(PROXY, bonds={PERIPHERAL})
+    assert missing(here, ProxyTelemetry(USUAL, bonds=set())) is True
+    assert missing(here, ProxyTelemetry(USUAL, bonds={PERIPHERAL})) is False
+    assert missing(here) is False                       # no list published
+    assert missing(ProxyTelemetry(USUAL, bonds=set())) is False
+
+
+def test_the_usual_proxy_survives_a_restart_and_a_retirement_ends_it(monkeypatch):
+    import json
+
+    c, now = _away(monkeypatch)
+    saved = json.loads(json.dumps(c._store_payload()))
+    now[0] = 5.0
+    new = _bare_coordinator()
+    new._store = _FakeStore(saved)
+    asyncio.run(new._async_load_last_seen())
+    assert new.usual_proxy.usual(PERIPHERAL) == USUAL
+    new.forget_proxy(USUAL)
+    assert new.usual_proxy.usual(PERIPHERAL) is None
 
 
 # --- the clock the retirement Repair reads ---------------------------------

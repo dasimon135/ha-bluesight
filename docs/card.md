@@ -154,6 +154,20 @@ well-behaved device looks like, so it gets no line. Nothing here is a verdict:
 a sensor that wakes every five minutes reconnects all day by design. The count
 starts when Home Assistant does, so a slot held since startup shows nothing.
 
+#### Away from its usual proxy
+
+```
+Mesh box
+● -79 dBm · fair
+Usually on AtomeMesh
+```
+
+One line when a device has been on another proxy than its usual one for ten
+minutes. It is a fact, not a warning: a device can work perfectly well there.
+Under `layout: rings` its tile comes right after the ones that keep changing
+proxy, and its detail may offer *Send back to AtomeMesh*. See the README for how
+the usual proxy is learned.
+
 #### Visual editor and sections
 
 The card has a visual editor (**Edit card**), with the title, the layout, the

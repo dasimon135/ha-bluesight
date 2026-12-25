@@ -104,6 +104,11 @@ class ProxySlots:
     #: already in its published shape (see :func:`history.history_attributes`).
     #: Excluded from equality for the same reason as ``paths``.
     histories: dict[str, dict[str, int]] = field(default_factory=dict, compare=False)
+    #: Normalized address -> the proxy that device is usually on, for those held
+    #: elsewhere for a while, already in its published shape (see
+    #: :meth:`.coordinator.BlueSightCoordinator._with_usual`). Excluded from
+    #: equality for the same reason as ``paths``.
+    usuals: dict[str, dict[str, object]] = field(default_factory=dict, compare=False)
 
     @property
     def used(self) -> int:
@@ -145,6 +150,10 @@ class ProxySlots:
                     # when none was seen -- a slot held since startup. Always
                     # present, for the same reason as `path`.
                     "history": self.histories.get(norm),
+                    # The proxy this device is usually on, or None when it is
+                    # there, or when it has no usual one. Always present, for
+                    # the same reason as `path`.
+                    "usual": self.usuals.get(norm),
                 }
             )
         return entries

@@ -126,4 +126,6 @@ async def async_get_config_entry_diagnostics(
                 )
             },
         },
+        # The week of time held that "usually on" is read from.
+        "usual_proxy": coordinator.usual_proxy.export(),
     }

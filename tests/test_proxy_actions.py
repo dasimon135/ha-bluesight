@@ -25,7 +25,7 @@ from pytest_homeassistant_custom_component.common import (
 from custom_components.bluesight import proxy_actions
 from custom_components.bluesight.action_ledger import ActionLedger
 from custom_components.bluesight.incident_policy import remedy_for
-from custom_components.bluesight.model import Incident, IncidentKind
+from custom_components.bluesight.model import Incident, IncidentKind, ProxySlots
 from custom_components.bluesight.remedy_issues import remedy_placeholders
 from custom_components.bluesight.window import FailureWindow
 from homeassistant.config_entries import ConfigEntryState
@@ -52,7 +52,7 @@ class _Coordinator:
             incidents=[GHOST],
             proxy_display_names={PROXY: "Atome Buanderie"},
             device_names={DEV: "Madoka salon"},
-            proxies=[SimpleNamespace(source=PROXY, allocated=[DEV, DEV2])],
+            proxies=[ProxySlots(PROXY, "Atome Buanderie", 3, 1, [DEV, DEV2])],
         )
         self.async_request_refresh = AsyncMock()
 
@@ -528,5 +528,50 @@ async def test_the_card_may_disconnect_even_a_device_nobody_owns(world) -> None:
     world.coordinator.data.proxies[0].allocated.append(orphan)
     for address in (DEV, orphan):
         said = proxy_actions.describe_device(world.hass, world.coordinator, address)
-        assert said["disconnect"] == [{"source": PROXY, "proxy": "Atome Buanderie"}]
+        assert said["disconnect"] == [
+            {"source": PROXY, "proxy": "Atome Buanderie", "send_back": ""}
+        ]
     assert said["owner"] == ""
+
+
+# --- sending a device back to its usual proxy --------------------------------
+
+USUAL = "14:2B:2F:A0:34:4A"
+
+
+def _send_back(world) -> str:
+    said = proxy_actions.describe_device(world.hass, world.coordinator, DEV)
+    return said["disconnect"][0]["send_back"]
+
+
+def _put_away(world, *, free=2, key_missing=False) -> None:
+    usual = {"source": USUAL, "name": "AtomeMesh", "key_missing": key_missing}
+    world.coordinator.data.proxies = [
+        ProxySlots(PROXY, "Atome Buanderie", 3, 1, [DEV, DEV2], usuals={DEV: usual}),
+        ProxySlots(USUAL, "AtomeMesh", 2, free, []),
+    ]
+
+
+async def test_a_device_away_may_be_sent_back(world) -> None:
+    async_mock_service(world.hass, "esphome", ACTION)
+    _put_away(world)
+    assert _send_back(world) == "AtomeMesh"
+
+
+async def test_not_to_a_full_proxy_nor_to_one_without_its_key(world) -> None:
+    async_mock_service(world.hass, "esphome", ACTION)
+    _put_away(world, free=0)
+    assert _send_back(world) == ""
+    _put_away(world, key_missing=True)
+    assert _send_back(world) == ""
+
+
+async def test_sending_back_is_not_offered_again_for_half_an_hour(world) -> None:
+    async_mock_service(world.hass, "esphome", ACTION)
+    _put_away(world)
+    await proxy_actions.async_disconnect_device(
+        world.hass, world.coordinator, PROXY, DEV
+    )
+    assert _send_back(world) == ""
+    world.coordinator.now += 1801
+    assert _send_back(world) == "AtomeMesh"

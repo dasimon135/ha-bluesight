@@ -158,6 +158,29 @@ def can_disconnect(
     return True
 
 
+def _send_back_to(
+    coordinator: BlueSightCoordinator, source: str, address: str
+) -> str:
+    """The name of the proxy that closing this connection may send the device
+    back to, or ``""`` when it is not worth trying.
+
+    Not when the device is where it usually is, when its usual proxy has no
+    free slot or no pairing key for it, nor when this was just tried: Home
+    Assistant chose this proxy again, and would once more.
+    """
+    if coordinator.ledger.disconnect_tried(source, address):
+        return ""
+    proxies = {normalize_address(p.source): p for p in coordinator.data.proxies}
+    usual = proxies[source].usuals.get(address)
+    if usual is None or usual["key_missing"]:
+        return ""
+    target = proxies.get(str(usual["source"]))
+    # Absent is not full: an adapter holding nothing may report no allocation.
+    if target is not None and target.free <= 0:
+        return ""
+    return str(usual["name"])
+
+
 def _owner(
     hass: HomeAssistant, coordinator: BlueSightCoordinator, address: str
 ) -> ConfigEntry:
@@ -405,7 +428,8 @@ def describe_device(
 ) -> dict[str, Any]:
     """What the card may offer for a device: who owns it, whether BlueSight
     paused that owner, how many devices the owner covers, and the proxies
-    whose connection to it BlueSight can close.
+    whose connection to it BlueSight can close. ``send_back`` names the proxy
+    the device is usually on, where closing that connection may return it there.
 
     The last does not depend on the owner: a device no integration here owns
     can still be holding a slot."""
@@ -417,7 +441,11 @@ def describe_device(
         except ServiceValidationError:
             continue
         disconnect.append(
-            {"source": source, "proxy": _proxy_name(coordinator, source)}
+            {
+                "source": source,
+                "proxy": _proxy_name(coordinator, source),
+                "send_back": _send_back_to(coordinator, source, address),
+            }
         )
     try:
         entry = _owner(hass, coordinator, address)

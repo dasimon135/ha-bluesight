@@ -3,6 +3,7 @@
 // Usage: node card_harness.js '<scenario json>'
 // Scenario: { config, states, entities?, devices?, language?, tap?, key?, close? }
 //   states  — the `hass.states` map to render against
+//   nextStates: then a second `hass` with these states, as an update brings
 //   tap     — also fire the tile's tap handler, and serialise what it opened
 //   key     — press that key on the tile's row instead, through its listeners
 //   close   — then close whatever the tap or the key opened
@@ -286,6 +287,10 @@ if (scenario.key) {
       fn({ key: scenario.key, preventDefault: () => {} })
     );
   });
+}
+
+if (scenario.nextStates) {
+  card.hass = { ...card._hass, states: scenario.nextStates };
 }
 
 if (scenario.more) {
