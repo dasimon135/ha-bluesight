@@ -8,7 +8,7 @@ reaches the code that acts.
 """
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -16,10 +16,16 @@ pytest.importorskip("pytest_homeassistant_custom_component.plugins")
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.bluesight import _async_register_services, _shared_ledger
+from custom_components.bluesight import (
+    _async_listen_started_once,
+    _async_register_services,
+    _async_save_store_at_stop,
+    _shared_ledger,
+)
 from custom_components.bluesight.api import async_register_commands
 from custom_components.bluesight.const import DOMAIN
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import Unauthorized
 from homeassistant.setup import async_setup_component
@@ -123,6 +129,62 @@ async def test_registering_twice_is_harmless(hass: HomeAssistant, coordinator) -
     _async_register_services(hass)
     for action in (*CALLS, "forget_proxy"):
         assert hass.services.has_service(DOMAIN, action)
+
+
+async def test_the_store_is_asked_for_when_home_assistant_stops(
+    hass: HomeAssistant,
+) -> None:
+    """And no longer once the entry is unloaded: its coordinator is gone."""
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    coordinator = MagicMock()
+
+    _async_save_store_at_stop(hass, entry, coordinator)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+    assert coordinator.async_save_before_stop.call_count == 1
+
+    await entry._async_process_on_unload(hass)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+    assert coordinator.async_save_before_stop.call_count == 1
+
+
+async def test_unloading_after_startup_does_not_remove_a_listener_twice(
+    hass: HomeAssistant, caplog
+) -> None:
+    """A one-time listener removes itself when it fires. Handing its remover
+    to the entry as well made the first reload after a start (an options edit)
+    log "Unable to remove unknown job listener", with a traceback, twice."""
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    heard = []
+
+    async def _when_started(_event) -> None:
+        heard.append("started")
+
+    _async_listen_started_once(hass, entry, _when_started)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    assert heard == ["started"]
+
+    await entry._async_process_on_unload(hass)
+    assert "Unable to remove unknown job listener" not in caplog.text
+
+
+async def test_unloading_before_startup_still_removes_the_listener(
+    hass: HomeAssistant,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    heard = []
+
+    _async_listen_started_once(hass, entry, lambda _event: heard.append("started"))
+    await entry._async_process_on_unload(hass)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+
+    assert heard == []
 
 
 # --- the ledger outlives the entry, until the entry is deleted --------------

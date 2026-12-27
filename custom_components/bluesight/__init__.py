@@ -10,11 +10,17 @@ hangs everything else off it: the notifications, the card, the two platforms.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable, Coroutine
+from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
+from homeassistant.const import (
+    EVENT_HOMEASSISTANT_STARTED,
+    EVENT_HOMEASSISTANT_STOP,
+    Platform,
+)
 from homeassistant.core import CoreState, Event, HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -111,6 +117,7 @@ async def async_setup_entry(
     )
     await coordinator.async_setup()
     entry.runtime_data = coordinator
+    _async_save_store_at_stop(hass, entry, coordinator)
     if hass.state is not CoreState.running:
         # An ESPHome proxy can reconnect minutes after this runs. The offline
         # grace period is patience with the proxy, not with the startup.
@@ -118,9 +125,7 @@ async def async_setup_entry(
         def _on_started(_event: Event) -> None:
             coordinator.restart_offline_clock()
 
-        entry.async_on_unload(
-            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _on_started)
-        )
+        _async_listen_started_once(hass, entry, _on_started)
 
     # Fire/clear persistent notifications as incidents appear and resolve, and
     # dismiss whatever is still up when the entry unloads, so a removed or
@@ -258,9 +263,59 @@ async def _async_setup_card(
     async def _on_started(_event: Event) -> None:
         await registration.async_register_resource()
 
-    entry.async_on_unload(
-        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _on_started)
-    )
+    _async_listen_started_once(hass, entry, _on_started)
+
+
+@callback
+def _async_listen_started_once(
+    hass: HomeAssistant,
+    entry: BlueSightConfigEntry,
+    listener: Callable[[Event], Coroutine[Any, Any, None] | None],
+) -> None:
+    """Call ``listener`` once Home Assistant has started, unless the entry
+    unloads first.
+
+    A one-time listener removes itself when it fires. Its remover must then not
+    be called again: Home Assistant logs "Unable to remove unknown job
+    listener" with a traceback, which the first reload after a start (an
+    options edit) did for each of the two listeners registered this way.
+    """
+    pending = True
+
+    @callback
+    def _fired(event: Event) -> None:
+        nonlocal pending
+        pending = False
+        result = listener(event)
+        if result is not None:
+            entry.async_create_task(hass, result)
+
+    remove = hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _fired)
+
+    @callback
+    def _remove_if_pending() -> None:
+        if pending:
+            remove()
+
+    entry.async_on_unload(_remove_if_pending)
+
+
+@callback
+def _async_save_store_at_stop(
+    hass: HomeAssistant, entry: BlueSightConfigEntry, coordinator: BlueSightCoordinator
+) -> None:
+    """Have the coordinator write its store out when Home Assistant stops.
+
+    ``async_listen`` and not ``async_listen_once``: the entry removes the
+    listener when it unloads, and a one-time listener that already fired has
+    removed itself, which Home Assistant logs as an error.
+    """
+
+    @callback
+    def _on_stop(_event: Event) -> None:
+        coordinator.async_save_before_stop()
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _on_stop))
 
 
 @callback
