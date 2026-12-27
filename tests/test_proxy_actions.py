@@ -278,6 +278,32 @@ async def test_a_failed_unload_is_not_left_on_record_as_a_pause(world) -> None:
     assert not world.coordinator.ledger.entry_paused(world.owner.entry_id)
 
 
+async def test_an_unload_that_raises_is_not_left_on_record_as_a_pause(world) -> None:
+    """Home Assistant refuses, by raising, to unload an entry it is still
+    setting up, which is what a BLE integration retrying its connection is.
+
+    The pause was already written, and only a False answer took it back: the
+    ledger then held a pause for an integration that was running, its storm
+    stayed muted, and the Repair that asked for the pause ended in an unknown
+    error.
+    """
+    for _ in range(5):
+        world.coordinator.storm_window.record(DEV)
+    with patch.object(
+        world.hass.config_entries, "async_unload",
+        AsyncMock(side_effect=OperationNotAllowed("setup in progress")),
+    ):
+        err = await _refused(
+            proxy_actions.async_pause_owner(world.hass, world.coordinator, DEV)
+        )
+
+    assert err.translation_key == "pause_failed"
+    assert not world.coordinator.ledger.entry_paused(world.owner.entry_id)
+    assert world.coordinator.ledger.quiet_addresses() == set()
+    # The storm is still what it was: nothing was paused.
+    assert world.coordinator.storm_window.count(DEV) == 5
+
+
 async def test_resume_sets_the_owner_up_again(world) -> None:
     world.coordinator.ledger.pause(world.owner.entry_id, [DEV, DEV2])
     world.coordinator.storm_window.record(DEV)
@@ -548,29 +574,3 @@ async def test_the_card_may_disconnect_even_a_device_nobody_owns(world) -> None:
         said = proxy_actions.describe_device(world.hass, world.coordinator, address)
         assert said["disconnect"] == [{"source": PROXY, "proxy": "Atome Buanderie"}]
     assert said["owner"] == ""
-
-
-async def test_an_unload_that_raises_is_not_left_on_record_as_a_pause(world) -> None:
-    """Home Assistant refuses, by raising, to unload an entry it is still
-    setting up, which is what a BLE integration retrying its connection is.
-
-    The pause was already written, and only a False answer took it back: the
-    ledger then held a pause for an integration that was running, its storm
-    stayed muted, and the Repair that asked for the pause ended in an unknown
-    error.
-    """
-    for _ in range(5):
-        world.coordinator.storm_window.record(DEV)
-    with patch.object(
-        world.hass.config_entries, "async_unload",
-        AsyncMock(side_effect=OperationNotAllowed("setup in progress")),
-    ):
-        err = await _refused(
-            proxy_actions.async_pause_owner(world.hass, world.coordinator, DEV)
-        )
-
-    assert err.translation_key == "pause_failed"
-    assert not world.coordinator.ledger.entry_paused(world.owner.entry_id)
-    assert world.coordinator.ledger.quiet_addresses() == set()
-    # The storm is still what it was: nothing was paused.
-    assert world.coordinator.storm_window.count(DEV) == 5
