@@ -84,6 +84,40 @@ async def test_an_admin_call_reaches_proxy_actions(
     acted.assert_awaited_once_with(hass, coordinator, *args)
 
 
+async def test_a_non_admin_user_cannot_forget_a_proxy(
+    hass: HomeAssistant, coordinator, hass_read_only_user
+) -> None:
+    """Forgetting a proxy deletes its BlueSight device, entities included.
+
+    It was the one action registered without the admin check, so any user who
+    could call a service could delete the device of whichever proxy happened
+    to be offline (an OTA, a Wi-Fi drop).
+    """
+    with patch(
+        "custom_components.bluesight.async_retire_proxy", AsyncMock(return_value=True)
+    ) as retired, pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN, "forget_proxy", {"source": SOURCE}, blocking=True,
+            context=Context(user_id=hass_read_only_user.id),
+        )
+    retired.assert_not_awaited()
+
+
+async def test_an_admin_and_an_automation_can_forget_a_proxy(
+    hass: HomeAssistant, coordinator, hass_admin_user
+) -> None:
+    """An automation runs without a user, and must keep working."""
+    with patch(
+        "custom_components.bluesight.async_retire_proxy", AsyncMock(return_value=True)
+    ) as retired:
+        for context in (Context(user_id=hass_admin_user.id), Context()):
+            await hass.services.async_call(
+                DOMAIN, "forget_proxy", {"source": SOURCE}, blocking=True,
+                context=context,
+            )
+    assert retired.await_count == 2
+
+
 async def test_registering_twice_is_harmless(hass: HomeAssistant, coordinator) -> None:
     """Setup registers on every load, and an options edit reloads the entry."""
     _async_register_services(hass)

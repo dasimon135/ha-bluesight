@@ -288,8 +288,11 @@ def _async_register_services(hass: HomeAssistant) -> None:
             entry.runtime_data.forget_proxy(source)
             await entry.runtime_data.async_request_refresh()
 
-    hass.services.async_register(
-        DOMAIN, SERVICE_FORGET_PROXY, _forget_proxy, schema=FORGET_PROXY_SCHEMA
+    # Admin only, like the actions below: it deletes the proxy's BlueSight
+    # device, entities included. An automation still reaches it, since a call
+    # without a user is not checked.
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_FORGET_PROXY, _forget_proxy, FORGET_PROXY_SCHEMA
     )
 
     # The actions that act on the network. Admin only: they restart
