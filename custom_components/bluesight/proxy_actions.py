@@ -212,9 +212,15 @@ async def async_restart_proxy(
     # Before the press: the proxy drops off the bus within the second, and the
     # reboot it books must already read as expected.
     coordinator.ledger.record_restart(source)
-    await hass.services.async_call(
-        "button", "press", {"entity_id": entity_id}, blocking=True
-    )
+    try:
+        await hass.services.async_call(
+            "button", "press", {"entity_id": entity_id}, blocking=True
+        )
+    except HomeAssistantError:
+        # Nothing restarted. Left on record, the entry would hold the cooldown
+        # and make a real reboot or outage of this proxy read as expected.
+        coordinator.ledger.forget_restart(source)
+        raise
     await coordinator.async_request_refresh()
 
 
@@ -296,14 +302,23 @@ async def async_pause_owner(
         raise refusal("owner_paused", owner=entry.title)
     addresses = _entry_addresses(hass, entry.entry_id)
     coordinator.ledger.pause(entry.entry_id, addresses)
-    # The storm that led here was the reason for the pause; left in the window
-    # it would keep the incident, and its Repair offering a pause, open on a
-    # device that is no longer even trying.
-    for a in addresses:
-        coordinator.storm_window.forget(a)
-    if not await hass.config_entries.async_unload(entry.entry_id):
+    try:
+        unloaded = await hass.config_entries.async_unload(entry.entry_id)
+    except HomeAssistantError as err:
+        # Home Assistant raises instead of answering False for an entry it is
+        # still setting up (OperationNotAllowed), which is exactly what an
+        # integration retrying its connection in a storm is.
+        coordinator.ledger.resume(entry.entry_id)
+        raise refusal("pause_failed", owner=entry.title) from err
+    if not unloaded:
         coordinator.ledger.resume(entry.entry_id)
         raise refusal("pause_failed", owner=entry.title)
+    # The storm that led here was the reason for the pause; left in the window
+    # it would keep the incident, and its Repair offering a pause, open on a
+    # device that is no longer even trying. Only once the unload went through:
+    # a pause that failed leaves the storm as it was.
+    for a in addresses:
+        coordinator.storm_window.forget(a)
     await coordinator.async_request_refresh()
 
 

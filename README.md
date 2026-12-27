@@ -271,7 +271,7 @@ Open the integration's **Configure** dialog to tune:
 | `bluesight.reload_owner` | Reloads the integration that owns a Bluetooth device (fields: `address`, optionally `incident_key`). **Admin only.** |
 | `bluesight.pause_owner` | Unloads that integration, so it stops trying to connect (fields: `address`, optionally `incident_key`). Every device it owns stops with it. A Home Assistant restart resumes it, so a pause cannot be forgotten for good. **Admin only.** |
 | `bluesight.resume_owner` | Sets an integration BlueSight paused up again (field: `address`). **Admin only.** |
-| `bluesight.forget_proxy` | Stops tracking a proxy that is gone (field: `source`, its MAC): clears any open **proxy offline** incident and deletes the proxy's BlueSight device. A proxy seen online once is remembered for good — across restarts, from that device — so this is how you retire or replace one without leaving a permanent alert. Deleting the device from its page does the same. A proxy that is still a registered scanner cannot be retired either way. |
+| `bluesight.forget_proxy` | Stops tracking a proxy that is gone (field: `source`, its MAC): clears any open **proxy offline** incident and deletes the proxy's BlueSight device. A proxy seen online once is remembered for good — across restarts, from that device — so this is how you retire or replace one without leaving a permanent alert. Deleting the device from its page does the same. A proxy that is still a registered scanner cannot be retired either way. **Admin only.** |
 
 ### Repairs
 

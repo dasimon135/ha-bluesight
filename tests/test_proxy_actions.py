@@ -28,7 +28,7 @@ from custom_components.bluesight.incident_policy import remedy_for
 from custom_components.bluesight.model import Incident, IncidentKind
 from custom_components.bluesight.remedy_issues import remedy_placeholders
 from custom_components.bluesight.window import FailureWindow
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntryState, OperationNotAllowed
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
@@ -225,6 +225,24 @@ async def test_reload_of_a_paused_owner_is_refused(world) -> None:
     assert err.translation_placeholders == {"owner": "Madoka"}
 
 
+async def test_a_restart_that_never_left_is_not_left_on_record(world) -> None:
+    """The press is booked first, so a press that raises has to be taken back.
+
+    Left on record it meant ten minutes of cooldown, and five during which a
+    real reboot or outage of that proxy was read as the one BlueSight asked
+    for, when nothing had been restarted.
+    """
+    async def _press(call):
+        raise HomeAssistantError("the proxy is unreachable")
+
+    world.hass.services.async_register("button", "press", _press)
+    with pytest.raises(HomeAssistantError):
+        await proxy_actions.async_restart_proxy(world.hass, world.coordinator, PROXY)
+
+    assert not world.coordinator.ledger.reboot_expected(PROXY)
+    assert world.coordinator.ledger.restart_cooldown_left(PROXY) is None
+
+
 # --- pause and resume -------------------------------------------------------
 
 
@@ -258,6 +276,32 @@ async def test_a_failed_unload_is_not_left_on_record_as_a_pause(world) -> None:
         )
     assert err.translation_key == "pause_failed"
     assert not world.coordinator.ledger.entry_paused(world.owner.entry_id)
+
+
+async def test_an_unload_that_raises_is_not_left_on_record_as_a_pause(world) -> None:
+    """Home Assistant refuses, by raising, to unload an entry it is still
+    setting up, which is what a BLE integration retrying its connection is.
+
+    The pause was already written, and only a False answer took it back: the
+    ledger then held a pause for an integration that was running, its storm
+    stayed muted, and the Repair that asked for the pause ended in an unknown
+    error.
+    """
+    for _ in range(5):
+        world.coordinator.storm_window.record(DEV)
+    with patch.object(
+        world.hass.config_entries, "async_unload",
+        AsyncMock(side_effect=OperationNotAllowed("setup in progress")),
+    ):
+        err = await _refused(
+            proxy_actions.async_pause_owner(world.hass, world.coordinator, DEV)
+        )
+
+    assert err.translation_key == "pause_failed"
+    assert not world.coordinator.ledger.entry_paused(world.owner.entry_id)
+    assert world.coordinator.ledger.quiet_addresses() == set()
+    # The storm is still what it was: nothing was paused.
+    assert world.coordinator.storm_window.count(DEV) == 5
 
 
 async def test_resume_sets_the_owner_up_again(world) -> None:

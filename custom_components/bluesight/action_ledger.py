@@ -59,6 +59,10 @@ class ActionLedger:
     def record_restart(self, source: str) -> None:
         self._restarts[normalize_address(source)] = self._clock()
 
+    def forget_restart(self, source: str) -> None:
+        """Take back a restart whose button press never went through."""
+        self._restarts.pop(normalize_address(source), None)
+
     def restart_blocked_since(self, source: str) -> float | None:
         """When BlueSight last restarted ``source``, if still inside the cooldown."""
         at = self._restarts.get(normalize_address(source))
