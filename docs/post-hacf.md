@@ -1,6 +1,6 @@
 # [Intégration] BlueSight : voir ce qui bloque vraiment vos proxys Bluetooth
 
-> **Le premier message du fil en ligne, tel qu'il était le 2026-12-25 (v0.14.0).**
+> **Le premier message du fil en ligne, tel qu'il était le 2026-12-28 (v0.15.0).**
 >
 > https://forum.hacf.fr/t/integration-bluesight-voir-ce-qui-bloque-vraiment-vos-proxys-bluetooth/83183
 >
@@ -23,7 +23,7 @@
 >
 > Je maintiens cette intégration seul et bénévolement, alors tout est suivi au même endroit : **[signaler un bug ou poser une question](https://github.com/dasimon135/ha-bluesight/issues/new/choose)**.
 >
-> Les nouvelles versions n'ont plus besoin d'être annoncées ici : **HACS vous les propose**, notes de version comprises. Sinon, flux RSS `https://github.com/dasimon135/ha-bluesight/releases.atom`, ou **Watch → Releases** sur le dépôt.
+> Les nouveautés sont annoncées à la suite de ce fil, et **le Marketplace vous propose chaque mise à jour**, notes de version comprises. Sinon, flux RSS `https://github.com/dasimon135/ha-bluesight/releases.atom`, ou **Watch → Releases** sur le dépôt.
 >
 > Ce fil reste ouvert pour l'entraide. Le [README](https://github.com/dasimon135/ha-bluesight#readme) fait foi et reste à jour — ce message, non.
 
@@ -34,6 +34,7 @@ Je partage une intégration custom que j'ai écrite pour un problème qui m'a fa
 Elle s'appelle `bluesight`.
 
 ![image|331x500](upload://1qcyy7AAwfMZ9GinA5tIXCQQIXD.png)
+
 
 
 ## Le problème
@@ -73,7 +74,7 @@ Concrètement vous obtenez :
 - un dump de diagnostic complet à joindre à un rapport de bug
 - une carte Lovelace qui dessine les places en pastilles, **nomme l'appareil qui occupe chacune**, et affiche le fil d'incidents
 
-**La détection ne touche à rien.** BlueSight ne casse pas un appairage et ne reflashe rien. Il peut redémarrer un proxy bloqué, recharger ou mettre en pause l'intégration d'un appareil qui s'emballe et, depuis la 0.14.0, couper une seule connexion si le proxy a le composant ESPHome optionnel. Mais seulement quand vous le demandez : depuis les Réparations, la carte ou une notification sur le téléphone. Jamais tout seul. 🔍
+**La détection ne touche à rien.** BlueSight ne casse pas un appairage et ne reflashe rien. Il peut redémarrer un proxy bloqué, recharger ou mettre en pause l'intégration d'un appareil qui s'emballe, ou couper une seule connexion si le proxy a le composant ESPHome optionnel. Mais seulement quand vous le demandez : depuis les Réparations, la carte ou une notification sur le téléphone. Jamais tout seul. 🔍
 
 ## Optionnel : de la mesure au lieu d'une estimation
 
@@ -95,7 +96,7 @@ Le point important pour une flotte hétérogène : la preuve est remplacée **pr
 
 ## Ce que ça a trouvé chez moi
 
-Le jour où j'ai fini la version 0.3.0, l'intégration a sorti en quelques minutes, sur ma propre installation : un slot fantôme sur un thermostat Daikin BRC1H, et deux tempêtes d'appairage sur deux de mes quatre thermostats. Les entités étaient en `indisponible` depuis un moment et je n'avais aucune idée de pourquoi.
+Dès ses débuts, l'intégration a sorti en quelques minutes, sur ma propre installation : un slot fantôme sur un thermostat Daikin BRC1H, et deux tempêtes d'appairage sur deux de mes quatre thermostats. Les entités étaient en `indisponible` depuis un moment et je n'avais aucune idée de pourquoi.
 
 Détail amusant : le slot fantôme a changé de proxy entre deux relevés. L'appareil rebondissait d'un proxy à l'autre en étant retenté en boucle — c'est la signature typique d'une tempête, et c'est exactement le genre de chose qu'on ne peut pas voir sans cet outil.
 
@@ -105,7 +106,7 @@ Plus récemment, il a trouvé un thermostat injoignable depuis des heures parce 
 
 Deux fois en une semaine, chez moi, BlueSight a signalé une panne sur quelque chose de parfaitement sain.
 
-Un thermostat connecté et fonctionnel via le proxy qui détient sa clé a été signalé comme « à réappairer », parce qu'un **autre** proxy l'avait refusé à un moment dans le passé — le compte était le compteur de vie du firmware, donc l'incident ne pouvait jamais s'éteindre. La 0.6.4 en a fait un décompte d'échecs **dans une fenêtre glissante** : une panne qui cesse d'être vraie cesse d'être signalée.
+Un thermostat connecté et fonctionnel via le proxy qui détient sa clé a été signalé comme « à réappairer », parce qu'un **autre** proxy l'avait refusé à un moment dans le passé — le compte était le compteur de vie du firmware, donc l'incident ne pouvait jamais s'éteindre. C'est maintenant un décompte d'échecs **dans une fenêtre glissante** : une panne qui cesse d'être vraie cesse d'être signalée.
 
 L'autre était un lien proxy BLE Mesh : en pleine santé, mais silencieux neuf heures parce que rien n'avait bougé sur le mesh, et invisible au registre d'appareils de Home Assistant, donc rien ne pouvait corroborer ce silence. Signalé comme slot bloqué.
 
@@ -122,9 +123,9 @@ L'interface et les notifications suivent votre langue ; l'anglais et le françai
 
 ## Installation
 
-Ouvrir HACS, chercher **BlueSight** et le télécharger. Puis redémarrage, et Paramètres → Appareils et services → Ajouter une intégration → BlueSight.
+Paramètres → Marketplace, chercher **BlueSight** et l'installer. Redémarrer si Home Assistant le demande, puis Paramètres → Appareils et services → Ajouter une intégration → BlueSight.
 
-La carte est livrée **avec** l'intégration, qui déclare elle-même sa ressource de tableau de bord : rien à copier, rien à enregistrer à la main. (C'était deux étapes manuelles jusqu'à la 0.4.0, et les deux échouaient en silence — rien ne plantait, la carte n'apparaissait simplement jamais. Si vous ne voulez pas de JavaScript custom du tout, [`docs/card.md`](https://github.com/dasimon135/ha-bluesight/blob/main/docs/card.md) donne un équivalent en cartes natives à copier-coller.)
+La carte est livrée **avec** l'intégration, qui déclare elle-même sa ressource de tableau de bord : rien à copier, rien à enregistrer à la main. Si vous ne voulez pas de JavaScript custom du tout, [`docs/card.md`](https://github.com/dasimon135/ha-bluesight/blob/main/docs/card.md) donne un équivalent en cartes natives à copier-coller.
 
 ## Ce que ça ne fait pas
 
@@ -136,9 +137,7 @@ Autant être honnête sur les limites :
 
 ## La suite
 
-Le composant ESPHome optionnel était l'étape d'après annoncée, et il est sorti en 0.6.0. Deux éléments de son esquisse ne sont pas passés : les compteurs de refus de connexion, toujours possibles, et la RAM Bluetooth, qui relève de la santé du nœud plutôt que de la couche connexion et qu'ESPHome expose déjà tout seul.
-
-Ensuite venait la remédiation guidée. La 0.13.0 en a livré la partie simple : redémarrer un proxy, recharger ou mettre en pause l'intégration d'un appareil. La 0.14.0 ajoute la coupure d'une seule connexion, avec le composant ESPHome. Toujours à votre demande. Le réappairage assisté attend : il touche aux clés d'appairage, et le diagnostic doit d'abord être juste sur les installations des autres.
+Le réappairage assisté attend : il touche aux clés d'appairage, et le diagnostic doit d'abord être juste sur les installations des autres.
 
 ## Retours bienvenus
 

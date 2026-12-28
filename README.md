@@ -2,7 +2,7 @@
 
 [![Release](https://img.shields.io/github/v/release/dasimon135/ha-bluesight)](https://github.com/dasimon135/ha-bluesight/releases)
 [![Validate](https://github.com/dasimon135/ha-bluesight/actions/workflows/validate.yml/badge.svg)](https://github.com/dasimon135/ha-bluesight/actions/workflows/validate.yml)
-[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/integration)
+[![Marketplace Default](https://img.shields.io/badge/Marketplace-Default-41BDF5.svg)](https://github.com/hacs/integration)
 [![License](https://img.shields.io/github/license/dasimon135/ha-bluesight)](LICENSE)
 
 When a Bluetooth device in Home Assistant goes `unavailable` for no visible
@@ -18,7 +18,7 @@ the device holding each one, and flags the three ways they go wrong.
 > you ask it to: it can restart a proxy, or reload or pause the integration that
 > owns a device, from a Repair, the card, an action or a phone notification. It
 > never touches a pairing. It needs no firmware reflash (an optional ESPHome
-> component adds more, including closing a single connection) and installs through HACS like any other integration.
+> component adds more, including closing a single connection) and installs from the Marketplace like any other integration.
 
 ![The BlueSight card in its rings layout: five Bluetooth proxies as rings of connection slots, coloured by how well each device is heard, then the devices as tiles](https://raw.githubusercontent.com/dasimon135/ha-bluesight/main/docs/images/card_en.png)
 
@@ -264,14 +264,15 @@ it is working are in **[docs/esphome-component.md](docs/esphome-component.md)**.
 
 ## Installation
 
-BlueSight is in the default HACS store, so there is no custom repository to
-add. This button opens it in HACS on your own Home Assistant:
+BlueSight is in the Marketplace (HACS before Home Assistant 2026.11), so
+there is no custom repository to add. This button opens it there on your own Home
+Assistant:
 
-[![Open the BlueSight repository inside your Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=dasimon135&repository=ha-bluesight&category=integration)
+[![Open the BlueSight repository in the Home Assistant Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=dasimon135&repository=ha-bluesight&category=integration)
 
-1. Download **BlueSight** from that page. If the button does not reach your
-   instance, open HACS and search for **BlueSight** instead.
-2. Restart Home Assistant.
+1. Install **BlueSight** from that page. If the button does not reach your
+   instance, open **Settings → Marketplace** and search for **BlueSight** instead.
+2. Restart Home Assistant if it asks for it.
 3. Go to **Settings → Devices & Services → Add Integration** and add
    **BlueSight**. It is single-instance and needs no configuration to start.
 
@@ -563,7 +564,7 @@ native fallback YAML — is in **[docs/card.md](docs/card.md)**.
 > dashboard. That is why the integration depends on `websocket_api`. Stays are
 > recorded from 0.11.0 on, so the timeline fills over the first 24 hours.
 
-> Since 0.4.0 the card ships **inside the integration**, so HACS delivers it
+> Since 0.4.0 the card ships **inside the integration**, so the Marketplace delivers it
 > along with everything else and the integration serves and registers it
 > itself — no copying, no resource to declare. YAML-mode dashboards still
 > declare the resource by hand, since Home Assistant does not let an
@@ -760,7 +761,7 @@ To get a useful answer on the first exchange, include:
 New versions are announced here first. A short note may follow in the forum
 thread, but this page is the only complete record. To hear about one:
 
-- **HACS already offers you the update**, release notes included — nothing to do;
+- **the Marketplace already offers you the update**, release notes included — nothing to do;
 - subscribe to `https://github.com/dasimon135/ha-bluesight/releases.atom` in any
   RSS reader, or inside Home Assistant through the `feedreader` integration;
 - or use **Watch → Custom → Releases** on this repository.
