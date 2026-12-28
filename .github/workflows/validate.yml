@@ -61,7 +61,7 @@ jobs:
         with:
           # The current Home Assistant release pulled in by
           # pytest-homeassistant-custom-component requires Python >= 3.14.2
-          # (HA 2026.7 -> Requires-Python >=3.14.2), so a 3.13 leg would fail
+          # (since HA 2026.7: Requires-Python >=3.14.2), so a 3.13 leg would fail
           # to install HA. Pin 3.14 to match.
           python-version: "3.14"
 
