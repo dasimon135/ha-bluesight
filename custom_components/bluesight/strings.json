@@ -154,6 +154,7 @@
           "incident_resolved": "That incident is already resolved: nothing was done.",
           "proxy_unknown": "No Home Assistant device is known for proxy {source}.",
           "no_restart_button": "{proxy} has no single restart button BlueSight can press. Add `button: - platform: restart` to its ESPHome configuration.",
+          "restart_unavailable": "{proxy} cannot be restarted from here: its restart button is unavailable. The proxy is offline, or its button is disabled in Home Assistant.",
           "restart_cooldown": "BlueSight restarted {proxy} less than 10 minutes ago. Try again in {minutes} min.",
           "disconnect_unsupported": "{proxy} cannot close a single connection. Add `disconnect_action: true` to the `bluesight:` block of its ESPHome configuration.",
           "device_not_on_proxy": "{proxy} holds no connection to {address}: nothing was done.",
@@ -179,6 +180,7 @@
           "incident_resolved": "That incident is already resolved: nothing was done.",
           "proxy_unknown": "No Home Assistant device is known for proxy {source}.",
           "no_restart_button": "{proxy} has no single restart button BlueSight can press. Add `button: - platform: restart` to its ESPHome configuration.",
+          "restart_unavailable": "{proxy} cannot be restarted from here: its restart button is unavailable. The proxy is offline, or its button is disabled in Home Assistant.",
           "restart_cooldown": "BlueSight restarted {proxy} less than 10 minutes ago. Try again in {minutes} min.",
           "disconnect_unsupported": "{proxy} cannot close a single connection. Add `disconnect_action: true` to the `bluesight:` block of its ESPHome configuration.",
           "device_not_on_proxy": "{proxy} holds no connection to {address}: nothing was done.",
@@ -204,6 +206,7 @@
           "incident_resolved": "That incident is already resolved: nothing was done.",
           "proxy_unknown": "No Home Assistant device is known for proxy {source}.",
           "no_restart_button": "{proxy} has no single restart button BlueSight can press. Add `button: - platform: restart` to its ESPHome configuration.",
+          "restart_unavailable": "{proxy} cannot be restarted from here: its restart button is unavailable. The proxy is offline, or its button is disabled in Home Assistant.",
           "restart_cooldown": "BlueSight restarted {proxy} less than 10 minutes ago. Try again in {minutes} min.",
           "disconnect_unsupported": "{proxy} cannot close a single connection. Add `disconnect_action: true` to the `bluesight:` block of its ESPHome configuration.",
           "device_not_on_proxy": "{proxy} holds no connection to {address}: nothing was done.",
@@ -229,6 +232,7 @@
           "incident_resolved": "That incident is already resolved: nothing was done.",
           "proxy_unknown": "No Home Assistant device is known for proxy {source}.",
           "no_restart_button": "{proxy} has no single restart button BlueSight can press. Add `button: - platform: restart` to its ESPHome configuration.",
+          "restart_unavailable": "{proxy} cannot be restarted from here: its restart button is unavailable. The proxy is offline, or its button is disabled in Home Assistant.",
           "restart_cooldown": "BlueSight restarted {proxy} less than 10 minutes ago. Try again in {minutes} min.",
           "disconnect_unsupported": "{proxy} cannot close a single connection. Add `disconnect_action: true` to the `bluesight:` block of its ESPHome configuration.",
           "device_not_on_proxy": "{proxy} holds no connection to {address}: nothing was done.",
@@ -278,6 +282,9 @@
     },
     "no_restart_button": {
       "message": "{proxy} has no single restart button BlueSight can press. Add `button: - platform: restart` to its ESPHome configuration."
+    },
+    "restart_unavailable": {
+      "message": "{proxy} cannot be restarted from here: its restart button is unavailable. The proxy is offline, or its button is disabled in Home Assistant."
     },
     "restart_cooldown": {
       "message": "BlueSight restarted {proxy} less than 10 minutes ago. Try again in {minutes} min."

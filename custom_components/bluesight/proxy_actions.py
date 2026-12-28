@@ -28,6 +28,7 @@ import math
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
@@ -107,6 +108,14 @@ def _restart_entity(
         raise refusal(
             "restart_cooldown", proxy=proxy, minutes=max(1, math.ceil(left / 60))
         )
+    # Home Assistant skips an entity that is unavailable or has no state (it is
+    # disabled, or ESPHome is not loaded) without raising, so the press would be
+    # reported as done and booked as a restart. After the cooldown on purpose: a
+    # proxy still coming back from our own restart is unavailable too, and how
+    # long to wait is the better answer.
+    state = hass.states.get(entity_id)
+    if state is None or state.state == STATE_UNAVAILABLE:
+        raise refusal("restart_unavailable", proxy=proxy)
     return entity_id
 
 

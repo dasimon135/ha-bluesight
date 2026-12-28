@@ -97,6 +97,8 @@ def world(hass: HomeAssistant):
         config_entry=esphome, device_id=proxy.id,
         original_device_class="restart", original_name="Factory reset",
     )
+    # What a button that was never pressed reads while its proxy is online.
+    hass.states.async_set(restart.entity_id, "unknown")
     return SimpleNamespace(
         hass=hass, coordinator=coordinator, owner=owner,
         restart=restart.entity_id, proxy_device=proxy.id, esphome=esphome,
@@ -165,6 +167,38 @@ async def test_a_proxy_without_a_single_restart_button_is_refused(world) -> None
     )
     assert err.translation_key == "no_restart_button"
     assert err.translation_placeholders == {"proxy": "Atome Buanderie"}
+
+
+@pytest.mark.parametrize("state", ["unavailable", None])
+async def test_a_restart_button_that_cannot_be_pressed_is_refused(world, state) -> None:
+    """Home Assistant skips an entity that is unavailable, or has no state at
+    all (disabled, or ESPHome not loaded), without raising. The press then did
+    nothing, was reported as done, and left the proxy ten minutes of cooldown
+    for a restart that never happened."""
+    if state is None:
+        world.hass.states.async_remove(world.restart)
+    else:
+        world.hass.states.async_set(world.restart, state)
+    presses = async_mock_service(world.hass, "button", "press")
+    err = await _refused(
+        proxy_actions.async_restart_proxy(world.hass, world.coordinator, PROXY)
+    )
+    assert err.translation_key == "restart_unavailable"
+    assert err.translation_placeholders == {"proxy": "Atome Buanderie"}
+    assert presses == []
+    assert world.coordinator.ledger.restart_cooldown_left(PROXY) is None
+
+
+async def test_a_proxy_still_rebooting_reports_the_cooldown(world) -> None:
+    """Its button is unavailable because BlueSight just pressed it: "wait nine
+    minutes" explains that, "the proxy is offline" would not."""
+    async_mock_service(world.hass, "button", "press")
+    await proxy_actions.async_restart_proxy(world.hass, world.coordinator, PROXY)
+    world.hass.states.async_set(world.restart, "unavailable")
+    err = await _refused(
+        proxy_actions.async_restart_proxy(world.hass, world.coordinator, PROXY)
+    )
+    assert err.translation_key == "restart_cooldown"
 
 
 async def test_a_second_restart_inside_the_cooldown_says_how_long_to_wait(world) -> None:
