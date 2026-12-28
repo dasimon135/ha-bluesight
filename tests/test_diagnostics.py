@@ -25,6 +25,7 @@ from custom_components.bluesight.model import (
     ProxySlots,
 )
 from custom_components.bluesight.telemetry import CounterDeltas, ProxyTelemetry
+from custom_components.bluesight.usual_proxy import UsualProxyTracker
 from custom_components.bluesight.window import FailureWindow
 
 
@@ -37,6 +38,7 @@ class _FakeCoordinator:
         self.deltas = CounterDeltas()
         self.incident_events = None
         self.connection_history = ConnectionHistory(86400.0, lambda: 0.0)
+        self.usual_proxy = UsualProxyTracker(lambda: 0.0)
         self.saturation = {}
 
     def saturation_readings(self):

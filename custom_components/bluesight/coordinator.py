@@ -60,8 +60,9 @@ from .path import PathTracker, path_attributes
 from .rendering import Catalogue
 from .saturation import SaturationWindow
 from .storm_signal import ReleaseTracker
-from .telemetry import CounterDeltas
+from .telemetry import CounterDeltas, ProxyTelemetry
 from .telemetry_reader import read_fleet_telemetry
+from .usual_proxy import UsualProxyTracker
 from .window import FailureWindow
 
 _LOGGER = logging.getLogger(__name__)
@@ -232,6 +233,10 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         self._history = ConnectionHistory(
             CONNECTION_HISTORY_WINDOW_S, time.monotonic
         )
+        # A week of time held per device and proxy, which is what says that a
+        # device is away from the proxy it is usually on. Published, not
+        # judged; see :mod:`.usual_proxy`.
+        self._usual_proxy = UsualProxyTracker(time.monotonic)
         # How long a slot may sit without GATT traffic before the firmware's
         # reading is treated as a stuck slot. Bounded by the options schema;
         # ``detect_idle_slots`` deliberately carries no internal guard.
@@ -293,6 +298,11 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
     def connection_history(self) -> ConnectionHistory:
         """Per-device connections over the last day (read-only use)."""
         return self._history
+
+    @property
+    def usual_proxy(self) -> UsualProxyTracker:
+        """Which proxy each device is usually on (read-only use)."""
+        return self._usual_proxy
 
     def device_timeline(self, address: str) -> dict[str, object]:
         """One device's stays over the window, in the shape the card draws.
@@ -424,6 +434,7 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
                 CONNECTION_HISTORY_WINDOW_S, time.monotonic
             )
             self._saturation = {}
+            self._usual_proxy = UsualProxyTracker(time.monotonic)
 
     def _restore_windows(self, stored: dict[str, Any]) -> None:
         """Take the saved history and saturation windows back, if there are any.
@@ -450,6 +461,10 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
             # replaced by a fresh one at the first snapshot.
             if window.observed_s() > 0:
                 self._saturation[normalize_address(source)] = window
+        # Absent from a file written before 0.15.0: the week starts then.
+        usual = stored.get("usual_proxy")
+        if usual:
+            self._usual_proxy.restore(usual, downtime_s)
 
     def offline_seconds(self) -> dict[str, float]:
         """How long each known proxy has been missing, in wall clock.
@@ -477,6 +492,7 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
             "saturation": {
                 source: window.export() for source, window in self._saturation.items()
             },
+            "usual_proxy": self._usual_proxy.export(),
         }
 
     def _save_last_seen(self, *, force: bool = False) -> None:
@@ -728,6 +744,9 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
             ),
         )
 
+        # After the telemetry, which says which proxy has a pairing key for whom.
+        proxies = self._with_usual(proxies, health, telemetry, display_names)
+
         # Inferred failures, from every proxy that cannot measure its own.
         # After the telemetry read and not before it, because the evidence is
         # replaced *per proxy*: a proxy reporting SMP counters feeds the storm
@@ -883,6 +902,52 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
             out.append(replace(proxy, histories=histories) if histories else proxy)
         return out
 
+    def _with_usual(
+        self,
+        proxies: list[ProxySlots],
+        health: list[ProxyHealth],
+        telemetry: list[ProxyTelemetry],
+        proxy_names: dict[str, str],
+    ) -> list[ProxySlots]:
+        """Advance the week, and mark the devices away from their usual proxy.
+
+        Only while that proxy is online: with it gone, being elsewhere is the
+        fleet working as it should.
+
+        ``key_missing`` is said only on evidence, a proxy that publishes its
+        key list and does not have this device in it while the one holding it
+        does. A proxy without the ESPHome component says nothing either way.
+
+        No duration and no share: both move at every snapshot, and this goes
+        through the recorder.
+        """
+        self._usual_proxy.update(
+            (p.source, address) for p in proxies for address in p.allocated
+        )
+        online = {normalize_address(h.source) for h in health if h.online}
+        keys = {
+            normalize_address(t.source): {normalize_address(a) for a in t.bonds}
+            for t in telemetry
+            if t.bonds is not None
+        }
+        out = []
+        for proxy in proxies:
+            holder_keys = keys.get(normalize_address(proxy.source), set())
+            usuals: dict[str, dict[str, object]] = {}
+            for address in map(normalize_address, proxy.allocated):
+                usual = self._usual_proxy.away_from(address)
+                if usual is None or usual not in online:
+                    continue
+                usuals[address] = {
+                    "source": usual,
+                    "name": proxy_names.get(usual, usual),
+                    "key_missing": address in holder_keys
+                    and usual in keys
+                    and address not in keys[usual],
+                }
+            out.append(replace(proxy, usuals=usuals) if usuals else proxy)
+        return out
+
     def forget_proxy(self, source: str) -> bool:
         """Stop tracking a source, clearing any open ``proxy_offline`` incident.
 
@@ -901,6 +966,7 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         self._counter_deltas.forget(norm)
         # A retired proxy's pressure history describes a proxy that is gone.
         self._saturation.pop(norm, None)
+        self._usual_proxy.forget(norm)
         return self._last_online.pop(norm, None) is not None
 
     def _name_for(self, source: str) -> str:

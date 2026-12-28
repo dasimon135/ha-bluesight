@@ -198,6 +198,39 @@ def test_disconnect_speaks_french() -> None:
     assert _buttons(_device(HELD, language="fr"))[0] == "Déconnecter de Atome Attic"
 
 
+# --- sending a device back ----------------------------------------------------
+
+AWAY = {
+    **DEVICE_OFFERS,
+    "disconnect": [
+        {"source": SOURCE, "proxy": "Atome Attic", "send_back": "Atome Mesh"}
+    ],
+}
+HINT = "Home Assistant then chooses the proxy"
+
+
+def test_send_back_replaces_disconnect_and_promises_nothing() -> None:
+    result = _device(AWAY)
+    assert _buttons(result) == ["Send back to Atome Mesh", "Reload", "Pause"]
+    assert HINT in result["dialog"]
+    assert HINT not in _device(HELD)["dialog"]
+
+
+def test_send_back_closes_the_connection_on_the_proxy_holding_it() -> None:
+    result = _device(AWAY, actionClick=0, actionConfirm=True)
+    assert result["services"] == [
+        {
+            "domain": "bluesight",
+            "service": "disconnect_device",
+            "data": {"address": DEVICE, "source": SOURCE},
+        }
+    ]
+
+
+def test_send_back_speaks_french() -> None:
+    assert _buttons(_device(AWAY, language="fr"))[0] == "Renvoyer vers Atome Mesh"
+
+
 # --- what BlueSight paused ----------------------------------------------------
 #
 # A paused device holds no slot, so it has no tile to open a detail from. The

@@ -157,6 +157,34 @@ is judged from it: a sensor that wakes every five minutes connects 288 times a
 day by design. The count lives in memory and starts again with Home Assistant;
 `observed_s` says how much of the day it covers.
 
+### A device away from its usual proxy
+
+After a restart, or a proxy that was away for a moment, a device can land on
+another proxy and stay there. It works, so no incident is raised, while the
+proxy beside it sits empty and a busier one spends a slot on it.
+
+BlueSight adds up the time each proxy holds each device, over seven days. A
+proxy that held a device at least 70 % of the time, over at least 24 hours held
+in total, is its usual one. When the device has been on another for ten minutes
+and its usual proxy is online:
+
+- its `allocated_devices` entry carries `usual`: `{source, name, key_missing}`,
+  and `null` the rest of the time;
+- the card adds a line: `Usually on AtomeMesh`;
+- the device's detail offers *Send back to AtomeMesh* where the proxy holding it
+  [can close a connection](#fixing-from-bluesight) and the usual one has a free
+  slot. It closes the connection, and **Home Assistant then chooses the proxy**,
+  which may be the same one again: the button then stays away for 30 minutes.
+
+`key_missing` is true when the proxy holding the device has a pairing key for it
+and the usual one reports that it has none. Going back would mean pairing again,
+so the line says so and the button is not offered. It takes the ESPHome component
+on both proxies to know; without it, `key_missing` stays false.
+
+Nothing is said during a device's first 24 hours held, nor for one that only
+connects for a few seconds at a time. A device you moved for good is pointed out
+for a few days, until the balance tips.
+
 ## Proxy health
 
 The v1 detectors watch what flows *through* the proxies. v1.2 adds a layer that
@@ -367,7 +395,7 @@ so refuse for the same reasons:
   action will stop before you confirm;
 - the **card**: a proxy's detail offers *Restart proxy*, a device's detail
   *Reload* and *Pause*, and *Disconnect from* the proxy holding it where that
-  proxy can. A paused device holds no slot and so has no tile: what
+  proxy can, or *Send back to* [its usual proxy](#a-device-away-from-its-usual-proxy). A paused device holds no slot and so has no tile: what
   BlueSight paused is listed under the incidents instead, each with *Resume*.
   A first click turns the button into *Confirm?*, the second does it. Shown to
   admins only;
