@@ -55,6 +55,10 @@ class _FakeStore:
         self.saved = payload()
         self.delays.append(delay)
 
+    async def async_save(self, data) -> None:
+        """The immediate write, as opposed to the asked-for one above."""
+        self.written = data
+
 
 def _bare_coordinator() -> BlueSightCoordinator:
     """A coordinator instance without HA wiring (no hass, no habluetooth)."""
@@ -1838,3 +1842,64 @@ def test_forgetting_a_proxy_is_written_out_at_once(monkeypatch):
     assert c.forget_proxy(PROXY) is True
     assert len(c._store.delays) == asked + 1
 
+
+# --- the store is written when BlueSight stops, not only every five minutes --
+
+
+def _coordinator_five_seconds_after_a_save(monkeypatch) -> BlueSightCoordinator:
+    c = _bare_coordinator()
+    c._adapter = _FakeAdapter()
+    c._scanner_adapter = _FakeAdapter()
+    monkeypatch.setattr(coordinator_module.time, "monotonic", lambda: 1000.0)
+    c._last_save_at = 995.0  # well inside the five-minute interval
+    c._last_seen_wall = {"D0:CF:13:0F:05:5A": 1_700_000_000.0}
+    return c
+
+
+def test_a_reload_writes_the_store_before_the_coordinator_goes(monkeypatch):
+    """An options edit reloads the entry, and the next coordinator reads the
+    file: whatever was learnt since the last spaced write was simply gone."""
+    c = _coordinator_five_seconds_after_a_save(monkeypatch)
+
+    async def _parent_shutdown(self) -> None:
+        return None
+
+    monkeypatch.setattr(
+        coordinator_module.DataUpdateCoordinator, "async_shutdown", _parent_shutdown
+    )
+
+    asyncio.run(c.async_shutdown())
+
+    assert c._store.written["last_seen"] == {"D0:CF:13:0F:05:5A": 1_700_000_000.0}
+    assert "history" in c._store.written
+
+
+def test_a_store_that_cannot_be_written_does_not_block_the_unload(monkeypatch, caplog):
+    c = _coordinator_five_seconds_after_a_save(monkeypatch)
+
+    async def _parent_shutdown(self) -> None:
+        return None
+
+    async def _full_disk(data) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(
+        coordinator_module.DataUpdateCoordinator, "async_shutdown", _parent_shutdown
+    )
+    c._store.async_save = _full_disk
+
+    asyncio.run(c.async_shutdown())
+
+    assert c._adapter.stopped is True
+    assert "No space left on device" in caplog.text
+
+
+def test_home_assistant_stopping_asks_for_a_write_whatever_the_interval(monkeypatch):
+    """Nothing unloads an entry when Home Assistant stops, so a clean restart
+    lost up to five minutes of history, saturation and last-seen times, the
+    same as a power cut."""
+    c = _coordinator_five_seconds_after_a_save(monkeypatch)
+
+    c.async_save_before_stop()
+
+    assert c._store.saved["last_seen"] == {"D0:CF:13:0F:05:5A": 1_700_000_000.0}

@@ -511,6 +511,17 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         self._last_save_at = now
         self._store.async_delay_save(self._store_payload)
 
+    @callback
+    def async_save_before_stop(self) -> None:
+        """Ask for a write now: Home Assistant is stopping.
+
+        Nothing unloads a config entry at shutdown, so without this a clean
+        restart lost whatever was learnt since the last spaced write, exactly
+        like the power cut the interval was sized for. The Store itself writes
+        the pending data out in its final-write step.
+        """
+        self._save_last_seen(force=True)
+
     def _record_reboot(self, source: str) -> None:
         """Record a proxy REMOVED event as a reboot signal. Scheduled on the
         loop because the habluetooth scanner callback may run in an executor
@@ -1117,4 +1128,11 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
             self._push_handle = None
         self._scanner_adapter.stop()
         self._adapter.stop()
+        # A reload (an options edit) builds the next coordinator from the file,
+        # so write what this one knows rather than what it knew up to five
+        # minutes ago. Never at the price of the unload itself.
+        try:
+            await self._store.async_save(self._store_payload())
+        except Exception as err:  # a full disk must not block an unload
+            _LOGGER.warning("BlueSight could not save its history: %s", err)
         await super().async_shutdown()
