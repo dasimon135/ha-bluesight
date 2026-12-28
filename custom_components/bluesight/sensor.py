@@ -111,6 +111,11 @@ class SlotsUsedSensor(_BaseSlotSensor):
 
     _attr_translation_key = "slots_used"
     _attr_icon = "mdi:bluetooth-connect"
+    # Each entry carries its signal and 24 h counts, which move without a slot
+    # changing hands; recording them would write a fresh copy each time, and
+    # BlueSight keeps its own timeline. `allocated` stays recorded: it only
+    # changes when a slot does.
+    _unrecorded_attributes = frozenset({"allocated_devices"})
 
     def __init__(self, coordinator: BlueSightCoordinator, source: str) -> None:
         super().__init__(coordinator, source)

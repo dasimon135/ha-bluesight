@@ -52,6 +52,15 @@ def test_slots_used_native_value_and_attributes() -> None:
     }
 
 
+def test_the_named_slots_are_kept_out_of_the_recorder() -> None:
+    """They carry signal and 24 h counts, which move without a slot changing
+    hands, and each move would be a fresh copy in the database. The addresses
+    stay recorded: who held a slot last night is worth asking the history."""
+    unrecorded = SlotsUsedSensor._unrecorded_attributes
+    assert "allocated_devices" in unrecorded
+    assert "allocated" not in unrecorded
+
+
 def test_slots_free_native_value() -> None:
     proxy = ProxySlots("AA:BB", "proxy-a", 3, 1, ["11:22", "33:44"])
     sensor = SlotsFreeSensor(_coord(proxy), "AA:BB")
