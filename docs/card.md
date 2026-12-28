@@ -339,7 +339,7 @@ is described in [translations.md](translations.md).
 
 ### 1. Nothing to install
 
-The card ships **inside the integration**. HACS copies
+The card ships **inside the integration**. The Marketplace copies
 `custom_components/bluesight/`, the card lives at
 `custom_components/bluesight/frontend/www/bluesight-card.js`, so installing or
 updating BlueSight delivers the card too.
