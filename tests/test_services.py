@@ -225,6 +225,28 @@ async def test_without_a_pause_deleting_bluesight_sets_nothing_up(
     setup.assert_not_awaited()
 
 
+async def test_deleting_bluesight_removes_its_card_resource(
+    hass: HomeAssistant, enable_custom_integrations
+) -> None:
+    """Through Home Assistant's own removal and a real resource collection."""
+    assert await async_setup_component(hass, "lovelace", {})
+    resources = hass.data["lovelace"].resources
+    await resources.async_load()
+    resources.loaded = True
+    await resources.async_create_item(
+        {"res_type": "module", "url": "/bluesight/bluesight-card.js?v=abc"}
+    )
+    await resources.async_create_item(
+        {"res_type": "module", "url": "/hacsfiles/other/other.js"}
+    )
+    ours = MockConfigEntry(domain=DOMAIN)
+    ours.add_to_hass(hass)
+
+    await hass.config_entries.async_remove(ours.entry_id)
+
+    assert [i["url"] for i in resources.async_items()] == ["/hacsfiles/other/other.js"]
+
+
 # --- the card's question, over a real WebSocket -----------------------------
 
 
