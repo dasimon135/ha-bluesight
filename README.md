@@ -674,6 +674,10 @@ proxies.
   Then, in 0.14.0, a finer one through the optional ESPHome component: closing
   one connection on one proxy. Still to come: removing a pairing key on one proxy,
   whose mechanism is not decided yet. Nothing will run without a person asking.
+- **0.15.0: the usual proxy (shipped).** BlueSight learns which proxy usually
+  holds each device, says when one has settled elsewhere, and offers to send it
+  back. See
+  [A device away from its usual proxy](#a-device-away-from-its-usual-proxy).
 
 ## Known limitations
 

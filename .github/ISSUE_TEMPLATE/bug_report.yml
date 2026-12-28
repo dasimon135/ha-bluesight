@@ -29,8 +29,8 @@ body:
     id: integration-version
     attributes:
       label: BlueSight version
-      description: HACS -> BlueSight (e.g. 0.14.0)
-      placeholder: "0.14.0"
+      description: HACS -> BlueSight (e.g. 0.15.0)
+      placeholder: "0.15.0"
     validations:
       required: true
   - type: textarea
