@@ -132,5 +132,11 @@
   "card.action.resume": "Relancer",
   "card.action.confirm": "Confirmer ?",
   "card.action.done": "Fait.",
-  "card.paused.heading": "En pause par BlueSight"
+  "card.paused.heading": "En pause par BlueSight",
+  "card.keys.heading": "Clés d'appairage",
+  "card.keys.has": "clé d'appairage",
+  "card.keys.none": "pas de clé",
+  "card.keys.unreported": "non communiqué",
+  "card.keys.connected": "connecté en ce moment",
+  "card.keys.empty": "Aucun proxy n'a de clé d'appairage."
 }

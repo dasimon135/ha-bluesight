@@ -10,6 +10,8 @@
 //   more    — click the rings layout's "show the others" button
 //   tapDevice — click the nth device tile on screen (deviceKey: press that key)
 //   tapRing — the same for the nth proxy ring (ringKey)
+//   keysToggle: click the popup's pairing-keys heading that many times
+//   lateStates: then a `hass` with these states, once the popup is open
 //   back    — then click the detail's "back"
 //   ws / wsError / noWS — what the timeline command answers, fails with, or
 //             absent altogether
@@ -355,6 +357,23 @@ if (scenario.actionClick !== undefined) {
   if (scenario.actionConfirm) press(button, "click", {});
   await new Promise((resolve) => setImmediate(resolve));
 }
+if (scenario.keysToggle) {
+  for (let i = 0; i < scenario.keysToggle; i += 1) {
+    // The heading appears with the first answer, and is redrawn at each click.
+    await new Promise((resolve) => setImmediate(resolve));
+    let toggle = null;
+    walk(global.document.body, (el) => {
+      if (el.className === "keys-toggle") toggle = el;
+    });
+    press(toggle, "click", {});
+  }
+}
+if (scenario.lateStates) {
+  await new Promise((resolve) => setImmediate(resolve));
+  card.hass = { ...card._hass, states: scenario.lateStates };
+}
+// What a popup asks for as it opens lands one turn later.
+if (scenario.tap) await new Promise((resolve) => setImmediate(resolve));
 if (scenario.back) {
   // The click bubbles: the button's own listener first, then the popup's
   // backdrop, which sees the button as the target -- by then already removed

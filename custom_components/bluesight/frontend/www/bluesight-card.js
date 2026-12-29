@@ -89,6 +89,11 @@ function svgElement(tag, attrs) {
   return el;
 }
 
+// Material Design's "key", the one glyph the pairing-key grid needs.
+const KEY_PATH =
+  "M7 14C5.9 14 5 13.1 5 12S5.9 10 7 10 9 10.9 9 12 8.1 14 7 14M12.6 10C11.8 7.7 9.6 6 7 6" +
+  "C3.7 6 1 8.7 1 12S3.7 18 7 18C9.6 18 11.8 16.3 12.6 14H16V18H20V14H23V10H12.6Z";
+
 // A circular arc as an SVG path, angles in degrees measured clockwise from
 // twelve o'clock. Used by the rings layout; pure, so it is easy to reason about.
 function arcPath(cx, cy, radius, from, to) {
@@ -231,6 +236,12 @@ const EMBEDDED_EN = {
   "card.action.confirm": "Confirm?",
   "card.action.done": "Done.",
   "card.paused.heading": "Paused by BlueSight",
+  "card.keys.heading": "Pairing keys",
+  "card.keys.has": "pairing key",
+  "card.keys.none": "no key",
+  "card.keys.unreported": "not reported",
+  "card.keys.connected": "connected now",
+  "card.keys.empty": "No proxy holds a pairing key.",
   "card.editor.title": "Title",
   "card.editor.layout": "Layout",
   "card.editor.layout_helper": "Not set: the full card.",
@@ -820,6 +831,7 @@ class BlueSightCard extends HTMLElement {
     if (this._devicesEl) this._renderDevices(proxyEntities, hass);
     this._renderIncidents(incidentEntity, incidentState);
     this._renderPaused(incidentState);
+    this._refreshKeys();
   }
 
   /**
@@ -1688,6 +1700,152 @@ class BlueSightCard extends HTMLElement {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // The pairing keys: which proxy can reconnect which device
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Ask for the grid, and draw what comes back.
+   *
+   * Once when the popup opens, because the section exists only if some proxy
+   * reports its keys; then on every repaint while it is unfolded, so that a
+   * device changing proxy moves in the grid. What is on screen stays there
+   * until the answer lands. No answer draws nothing: a backend without the
+   * command has no section rather than an error nobody can act on.
+   */
+  _refreshKeys() {
+    if (!this._keysEl) return;
+    if (this._keysData) this._drawKeys();
+    if (this._keysAsked && !this._keysOpen) return;
+    const hass = this._hass;
+    if (!hass || typeof hass.callWS !== "function") return;
+    this._keysAsked = true;
+    const token = (this._keysToken = (this._keysToken || 0) + 1);
+    hass
+      .callWS({ type: "bluesight/pairing_keys" })
+      .then((data) => {
+        if (token !== this._keysToken) return;
+        this._keysData = data || {};
+        this._drawKeys();
+      })
+      .catch(() => {});
+  }
+
+  _drawKeys() {
+    const host = this._keysEl;
+    const list = (value) => (Array.isArray(value) ? value : []);
+    const proxies = list(this._keysData.proxies);
+    const devices = list(this._keysData.devices);
+    // Redrawn only when something in it moved: a repaint for a signal reading
+    // elsewhere must not send the grid back to its left edge or drop the focus.
+    const drawn = JSON.stringify([
+      this._keysData,
+      Boolean(this._keysOpen),
+      this._t("card.keys.heading"),
+    ]);
+    if (drawn === this._keysDrawn) return;
+    this._keysDrawn = drawn;
+
+    host.innerHTML = "";
+    if (!proxies.some((proxy) => proxy.reported)) return;
+
+    const toggle = document.createElement("button");
+    toggle.className = "keys-toggle";
+    toggle.setAttribute("type", "button");
+    toggle.setAttribute("aria-expanded", this._keysOpen ? "true" : "false");
+    toggle.textContent = `${this._keysOpen ? "▾" : "▸"} ${this._t("card.keys.heading")}`;
+    toggle.addEventListener("click", () => {
+      this._keysOpen = !this._keysOpen;
+      this._refreshKeys();
+      if (this._keysToggle) this._keysToggle.focus();
+    });
+    this._keysToggle = toggle;
+    host.appendChild(toggle);
+    if (!this._keysOpen) return;
+
+    if (!devices.length) {
+      const empty = document.createElement("div");
+      empty.className = "detail-note";
+      empty.textContent = this._t("card.keys.empty");
+      host.appendChild(empty);
+      return;
+    }
+
+    const cell = (tag, className, text) => {
+      const el = document.createElement(tag);
+      el.className = className;
+      if (text) el.textContent = text;
+      return el;
+    };
+    const scroll = cell("div", "keys-scroll");
+    const table = cell("table", "keys-grid");
+    const head = cell("tr", "");
+    head.appendChild(cell("td", "keys-device"));
+    for (const proxy of proxies) {
+      const th = cell("th", "keys-proxy", withoutTrailingMac(String(proxy.name)));
+      th.setAttribute("scope", "col");
+      head.appendChild(th);
+    }
+    table.appendChild(head);
+
+    for (const device of devices) {
+      const line = cell("tr", "");
+      const name = cell(
+        "th",
+        device.name ? "keys-device" : "keys-device nameless",
+        device.name || device.address
+      );
+      name.setAttribute("scope", "row");
+      if (!device.known) {
+        name.appendChild(
+          cell("div", "keys-unknown", this._t("card.proxy.unknown_device"))
+        );
+      }
+      line.appendChild(name);
+      for (const proxy of proxies) {
+        const state = !proxy.reported
+          ? "unreported"
+          : list(device.keys).includes(proxy.source)
+            ? "has"
+            : "none";
+        const held = list(device.held).includes(proxy.source);
+        const td = cell("td", `keys-cell ${state}${held ? " held" : ""}`);
+        const words = [this._t(`card.keys.${state}`)];
+        if (held) words.push(this._t("card.keys.connected"));
+        td.setAttribute("aria-label", words.join(", "));
+        td.setAttribute("title", words.join(", "));
+        td.appendChild(this._keyMark(state));
+        line.appendChild(td);
+      }
+      table.appendChild(line);
+    }
+    scroll.appendChild(table);
+    host.appendChild(scroll);
+
+    const legend = cell("div", "keys-legend");
+    for (const state of ["has", "connected", "none", "unreported"]) {
+      const item = cell("span", state === "connected" ? "held" : state);
+      item.appendChild(this._keyMark(state === "connected" ? "has" : state));
+      item.appendChild(cell("span", "", this._t(`card.keys.${state}`)));
+      legend.appendChild(item);
+    }
+    host.appendChild(legend);
+  }
+
+  /** A key, a dash or a question mark: three shapes, so no colour is needed. */
+  _keyMark(state) {
+    const mark = document.createElement("span");
+    mark.className = "keys-mark";
+    if (state === "has") {
+      const svg = svgElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
+      svg.appendChild(svgElement("path", { d: KEY_PATH }));
+      mark.appendChild(svg);
+    } else {
+      mark.textContent = state === "none" ? "–" : "?";
+    }
+    return mark;
+  }
+
   /** The three-bar signal glyph, lit by band (three good, one weak). */
   _bandBars(quality) {
     const bars = document.createElement("span");
@@ -1854,6 +2012,15 @@ class BlueSightCard extends HTMLElement {
       card.appendChild(this._devicesEl);
     }
     card.appendChild(this._incidentsEl);
+    // The pairing keys, in the one-line card's popup only: a grid the width of
+    // the fleet is something to look up, not to keep on a dashboard.
+    this._keysEl = null;
+    if (this._owner) {
+      this._keysEl = document.createElement("div");
+      this._keysEl.className = "keys";
+      this._keysDrawn = null;
+      card.appendChild(this._keysEl);
+    }
 
     // Reset shadow root (handles a re-build after setConfig).
     this.shadowRoot.innerHTML = "";
@@ -3608,6 +3775,101 @@ class BlueSightCard extends HTMLElement {
         font-size: 0.8rem;
         font-style: italic;
         color: var(--secondary-text-color, #888);
+      }
+      .keys-toggle {
+        width: 100%;
+        margin-top: 14px;
+        padding: 8px 0;
+        font: inherit;
+        font-size: 0.85rem;
+        font-weight: 600;
+        text-align: start;
+        color: var(--primary-text-color);
+        background: transparent;
+        border: 0;
+        border-top: 1px solid var(--divider-color, #cfcfcf);
+        cursor: pointer;
+      }
+      .keys-scroll {
+        overflow-x: auto;
+      }
+      .keys-grid {
+        width: 100%;
+        /* Not collapsed: a sticky cell's background paints over that border. */
+        border-collapse: separate;
+        border-spacing: 0;
+        font-size: 0.8rem;
+      }
+      .keys-grid th {
+        font-weight: 500;
+      }
+      .keys-proxy {
+        min-width: 60px;
+        padding: 4px;
+        vertical-align: bottom;
+        font-size: 0.72rem;
+        color: var(--secondary-text-color, #888);
+      }
+      /* Stays put while the proxies scroll under it. */
+      .keys-device {
+        position: sticky;
+        inset-inline-start: 0;
+        z-index: 1;
+        min-width: 96px;
+        max-width: 150px;
+        padding: 6px 8px 6px 0;
+        text-align: start;
+        overflow-wrap: anywhere;
+        background: var(--ha-card-background, var(--card-background-color, #fff));
+      }
+      .keys-grid tr + tr > * {
+        border-top: 1px solid var(--divider-color, #cfcfcf);
+      }
+      /* A whole address on one line. */
+      .keys-device.nameless {
+        font-size: 0.7rem;
+        white-space: nowrap;
+      }
+      .keys-unknown {
+        white-space: normal;
+        font-size: 0.72rem;
+        font-weight: 400;
+        color: var(--secondary-text-color, #888);
+      }
+      .keys-cell {
+        padding: 4px;
+        text-align: center;
+      }
+      .keys-mark {
+        display: inline-grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        box-sizing: border-box;
+        border: 2px solid transparent;
+        border-radius: 50%;
+        color: var(--secondary-text-color, #888);
+      }
+      .keys-mark svg {
+        width: 16px;
+        height: 16px;
+        fill: var(--primary-text-color);
+      }
+      .held .keys-mark {
+        border-color: var(--success-color, #43a047);
+      }
+      .keys-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px 12px;
+        margin-top: 8px;
+        font-size: 0.72rem;
+        color: var(--secondary-text-color, #888);
+      }
+      .keys-legend > span {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
       }
       .empty {
         color: var(--secondary-text-color, #888);

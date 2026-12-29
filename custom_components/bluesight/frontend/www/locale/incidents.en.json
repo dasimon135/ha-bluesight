@@ -132,5 +132,11 @@
   "card.action.resume": "Resume",
   "card.action.confirm": "Confirm?",
   "card.action.done": "Done.",
-  "card.paused.heading": "Paused by BlueSight"
+  "card.paused.heading": "Paused by BlueSight",
+  "card.keys.heading": "Pairing keys",
+  "card.keys.has": "pairing key",
+  "card.keys.none": "no key",
+  "card.keys.unreported": "not reported",
+  "card.keys.connected": "connected now",
+  "card.keys.empty": "No proxy holds a pairing key."
 }

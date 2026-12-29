@@ -289,7 +289,9 @@ def test_a_card_on_a_dashboard_has_no_back_because_it_has_no_list_to_return_to()
 
 
 def test_the_detail_asks_the_backend_once() -> None:
-    assert len(_from_the_small_card()["ws"]) == 1
+    # The popup around it asks for its own section, the pairing keys.
+    asked = [m["type"] for m in _from_the_small_card()["ws"]]
+    assert asked.count("bluesight/device_timeline") == 1
 
 
 def test_going_back_before_the_answer_lands_draws_nothing_late() -> None:
