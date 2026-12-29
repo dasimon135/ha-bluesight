@@ -239,6 +239,10 @@ options change and not a reflash. Two diagnoses become possible:
 | **Bond lost** | a device's pairing keeps failing on a proxy whose own bond store holds no entry for it. The remedy is exact, and is the whole reason this diagnosis is worth firmware: **re-pair through that specific proxy**. Bonds are stored per proxy, so pairing through whichever proxy Home Assistant happens to pick next will not fix it. |
 | **Ghost slot, by idle time** | a slot **Home Assistant holds on that proxy** goes without GATT traffic for longer than the idle threshold, for a device Home Assistant does not manage. The entity-based ghost detector cannot judge such a device and treats it as alive; measured silence is the only way to see it at all. Only addresses habluetooth reports as allocated are judged, so a connection the node opened for itself — an ESPHome `ble_client:` link — is reported by the sensor and never mistaken for a stuck slot. It raises an ordinary `ghost_slot` incident — a new source of evidence, not a new kind. |
 
+The bond list is also shown as it is: the card, or the popup of the one-line
+card, ends with a folded *Pairing keys* section, which proxy holds a key for
+which device. See [the card's page](docs/card.md).
+
 It also upgrades storm detection from the heuristic to counted SMP failures —
 **per proxy, never globally**. A real fleet is mixed, so it degrades proxy by
 proxy: a flashed proxy contributes measurements while an unflashed one keeps
@@ -557,9 +561,10 @@ native fallback YAML — is in **[docs/card.md](docs/card.md)**.
 > day as a row of bars. Tap one to see which proxy held it, hour by hour; tap a ring to see which devices held a slot on that proxy. For a
 > fleet where the question is *what needs a look*, not *who holds slot two*. See [docs/card.md](docs/card.md#layout-rings-a-ring-per-proxy).
 
-> The detail is not an entity: the card asks for it when you tap, over two
+> The detail is not an entity: the card asks for it when you tap, over
 > read-only WebSocket commands, `bluesight/device_timeline` and
-> `bluesight/proxy_timeline`, plus `bluesight/actions` for an admin, which says
+> `bluesight/proxy_timeline` (and `bluesight/pairing_keys` for the
+> *Pairing keys* section), plus `bluesight/actions` for an admin, which says
 > which [fixes](#fixing-from-bluesight) the detail may offer. The timeline changes
 > with every connection in the house and would otherwise be pushed to every open
 > dashboard. That is why the integration depends on `websocket_api`. Stays are

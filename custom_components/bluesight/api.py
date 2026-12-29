@@ -1,4 +1,4 @@
-"""The WebSocket commands the card calls: a device's timeline, a proxy's.
+"""The WebSocket commands the card calls: timelines, pairing keys, actions.
 
 Published on demand rather than on a sensor. A timeline changes with every
 connection anywhere in the house, so keeping it in an attribute would push a
@@ -27,6 +27,7 @@ from .const import DOMAIN
 COMMAND = f"{DOMAIN}/device_timeline"
 PROXY_COMMAND = f"{DOMAIN}/proxy_timeline"
 ACTIONS_COMMAND = f"{DOMAIN}/actions"
+KEYS_COMMAND = f"{DOMAIN}/pairing_keys"
 
 
 @callback
@@ -35,6 +36,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_device_timeline)
     websocket_api.async_register_command(hass, ws_proxy_timeline)
     websocket_api.async_register_command(hass, ws_actions)
+    websocket_api.async_register_command(hass, ws_pairing_keys)
 
 
 def _coordinator(hass, connection, msg):
@@ -66,6 +68,15 @@ def ws_proxy_timeline(hass, connection, msg) -> None:
     coordinator = _coordinator(hass, connection, msg)
     if coordinator is not None:
         connection.send_result(msg["id"], coordinator.proxy_timeline(msg["source"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): KEYS_COMMAND})
+@callback
+def ws_pairing_keys(hass, connection, msg) -> None:
+    """Answer with which proxy holds a key for whom, or say BlueSight is not running."""
+    coordinator = _coordinator(hass, connection, msg)
+    if coordinator is not None:
+        connection.send_result(msg["id"], coordinator.pairing_keys())
 
 
 @websocket_api.websocket_command(

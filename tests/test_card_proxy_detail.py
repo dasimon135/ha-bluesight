@@ -100,6 +100,11 @@ def _tap(ws=ANSWER, states=None, config=None, **scenario) -> dict:
 # --- the ring is a button ---------------------------------------------------
 
 
+def _timelines(result) -> list[dict]:
+    """The timelines asked for. The card also asks for the pairing keys, on its own."""
+    return [m for m in result["ws"] if m["type"] != "bluesight/pairing_keys"]
+
+
 def test_a_ring_with_a_source_is_a_button_to_the_keyboard() -> None:
     result = _run({"layout": "rings"}, _states())
     attrs = next(v for k, v in result["attrs"].items() if k.startswith("ring"))
@@ -124,7 +129,7 @@ def test_a_missing_proxy_is_not_a_button() -> None:
 
 def test_nothing_is_asked_until_a_ring_is_tapped() -> None:
     result = _run({"layout": "rings"}, _states(), ws=ANSWER)
-    assert result["ws"] == []
+    assert _timelines(result) == []
     assert "detail-title" not in result["dialog"]
 
 
@@ -133,7 +138,7 @@ def test_nothing_is_asked_until_a_ring_is_tapped() -> None:
 
 def test_a_tap_asks_for_that_proxys_timeline_by_its_source() -> None:
     result = _tap()
-    assert result["ws"] == [{"type": "bluesight/proxy_timeline", "source": SOURCE}]
+    assert _timelines(result) == [{"type": "bluesight/proxy_timeline", "source": SOURCE}]
     assert "detail-title" in result["dialog"]
     assert "Proxy Attic" in result["dialog"]
 
@@ -155,7 +160,7 @@ def test_enter_and_space_open_it_too() -> None:
 def test_another_key_does_not() -> None:
     result = _tap(ringKey="a")
     assert "detail-title" not in result["dialog"]
-    assert result["ws"] == []
+    assert _timelines(result) == []
 
 
 def test_an_offline_proxy_can_still_be_asked_about() -> None:
@@ -163,7 +168,7 @@ def test_an_offline_proxy_can_still_be_asked_about() -> None:
         extra={"binary_sensor.attic_online": {"state": "off", "attributes": {}}}
     )
     result = _tap(states=states)
-    assert result["ws"] == [{"type": "bluesight/proxy_timeline", "source": SOURCE}]
+    assert _timelines(result) == [{"type": "bluesight/proxy_timeline", "source": SOURCE}]
     assert "offline" in result["dialog"]
 
 

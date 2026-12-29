@@ -56,6 +56,7 @@ from .device_index import (
 )
 from .history import ConnectionHistory, history_attributes
 from .model import DeviceRef, ProxyHealth, ProxySlots, normalize_address
+from .pairing_keys import pairing_keys
 from .path import PathTracker, path_attributes
 from .rendering import Catalogue
 from .saturation import SaturationWindow
@@ -367,6 +368,10 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
             ],
             "omitted": len(ranked) - len(shown),
         }
+
+    def pairing_keys(self) -> dict[str, list[dict[str, object]]]:
+        """Which proxy holds a pairing key for which device; asked for on demand."""
+        return pairing_keys(self.data)
 
     @property
     def tracked_sources(self) -> set[str]:

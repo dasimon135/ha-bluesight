@@ -315,6 +315,21 @@ layout: tile
 popup_layout: rings
 ```
 
+**Pairing keys, per proxy.** The `full` and `rings` layouts, on a dashboard or in
+the popup of the one-line card, end with a folded *Pairing keys* section: one column per proxy, one row per device that has a key
+somewhere. A device that needs pairing can only reconnect through a proxy that
+holds its key, so this is what to look at before moving or resetting one. Each
+cell is a key, a dash (no key) or a question mark (*not reported*: the proxy is
+offline, or does not run the
+[ESPHome component](esphome-component.md)), and a green circle marks the proxy
+holding the connection now. A dash is not a fault, and a device with no key on
+any proxy is not listed, since most devices need none. An address *unknown to
+Home Assistant* is often a device you no longer have whose key stayed behind; a
+device that uses a private address can also show up that way.
+
+The section appears once at least one proxy reports its keys. It is asked for
+over `bluesight/pairing_keys`, and nothing is recorded.
+
 An offline proxy is faded and draws no segments and no devices, because its last
 known occupants are the thing you must not believe. The rings flow into as many
 columns as the card is wide, so a phone gets two and a wide section more.
