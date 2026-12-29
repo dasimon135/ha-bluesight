@@ -10,7 +10,10 @@
 //   more    — click the rings layout's "show the others" button
 //   tapDevice — click the nth device tile on screen (deviceKey: press that key)
 //   tapRing — the same for the nth proxy ring (ringKey)
-//   keysToggle: click the popup's pairing-keys heading that many times
+//   keysToggle: click the pairing-keys heading that many times, in the popup if
+//             one is open, else in the card itself
+//   lateWs : replaces `wsByType` just before `lateStates` is applied
+//   lateAfter: milliseconds the clock moves forward before `lateStates`
 //   lateStates: then a `hass` with these states, once the popup is open
 //   back    — then click the detail's "back"
 //   ws / wsError / noWS — what the timeline command answers, fails with, or
@@ -362,18 +365,25 @@ if (scenario.keysToggle) {
     // The heading appears with the first answer, and is redrawn at each click.
     await new Promise((resolve) => setImmediate(resolve));
     let toggle = null;
-    walk(global.document.body, (el) => {
-      if (el.className === "keys-toggle") toggle = el;
-    });
+    [card.shadowRoot, global.document.body].forEach((root) =>
+      walk(root, (el) => {
+        if (el.className === "keys-toggle") toggle = el;
+      })
+    );
     press(toggle, "click", {});
   }
 }
 if (scenario.lateStates) {
   await new Promise((resolve) => setImmediate(resolve));
+  if (scenario.lateWs) scenario.wsByType = scenario.lateWs;
+  if (scenario.lateAfter) {
+    const now = Date.now;
+    Date.now = () => now() + scenario.lateAfter;
+  }
   card.hass = { ...card._hass, states: scenario.lateStates };
 }
-// What a popup asks for as it opens lands one turn later.
-if (scenario.tap) await new Promise((resolve) => setImmediate(resolve));
+// What a card or a popup asks for as it opens lands one turn later.
+await new Promise((resolve) => setImmediate(resolve));
 if (scenario.back) {
   // The click bubbles: the button's own listener first, then the popup's
   // backdrop, which sees the button as the target -- by then already removed

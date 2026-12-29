@@ -1,4 +1,4 @@
-"""The "Pairing keys" section, last in the popup of the one-line card.
+"""The "Pairing keys" section, last in every card but the one-line one.
 
 They run the shipped card under Node (``tests/card_harness.js``) and are
 skipped when Node is not installed.
@@ -75,10 +75,45 @@ def test_it_is_in_the_rings_popup_too() -> None:
 
 
 @pytest.mark.parametrize("layout", ["full", "rings"])
-def test_a_card_on_the_dashboard_neither_asks_nor_shows_it(layout) -> None:
-    result = _run(config={"layout": layout}, tap=False)
-    assert result["ws"] == []
-    assert "keys-toggle" not in result["html"]
+def test_a_card_on_the_dashboard_shows_it_folded_then_unfolds(layout) -> None:
+    folded = _run(config={"layout": layout}, tap=False)
+    assert folded["ws"] == [ASK]
+    assert "Pairing keys" in folded["html"]
+    assert "keys-grid" not in folded["html"]
+    opened = _run(config={"layout": layout}, tap=False, keysToggle=1)
+    assert "keys-grid" in opened["html"]
+    assert opened["size"] > folded["size"]
+
+
+SILENT = {
+    "proxies": [{"source": "P1", "name": "Proxy Attic", "reported": False}],
+    "devices": [],
+}
+
+
+def _later(first, after_ms) -> dict:
+    """A dashboard card whose first answer was ``first``, updated later on."""
+    moved = json.loads(json.dumps(STATES))
+    moved["sensor.attic_slots_used"]["state"] = "1"
+    return _run(
+        first, config={"layout": "rings"}, tap=False, lateStates=moved,
+        lateAfter=after_ms, lateWs={"bluesight/pairing_keys": GRID},
+    )
+
+
+def test_a_folded_card_asks_again_until_a_proxy_reports() -> None:
+    """A dashboard left open over a restart, before the proxies are back."""
+    result = _later(SILENT, 61_000)
+    assert result["ws"] == [ASK, ASK]
+    assert "Pairing keys" in result["html"]
+
+
+def test_it_does_not_ask_again_within_the_minute() -> None:
+    assert _later(SILENT, 5_000)["ws"] == [ASK]
+
+
+def test_a_folded_card_with_its_answer_stops_asking() -> None:
+    assert _later(GRID, 61_000)["ws"] == [ASK]
 
 
 def test_the_one_line_card_asks_nothing_until_tapped() -> None:
@@ -119,11 +154,7 @@ def test_an_unknown_device_shows_its_address_and_says_so() -> None:
 
 
 def test_without_a_proxy_reporting_there_is_no_section() -> None:
-    silent = {
-        "proxies": [{"source": "P1", "name": "Proxy Attic", "reported": False}],
-        "devices": [],
-    }
-    assert "Pairing keys" not in _run(silent)["dialog"]
+    assert "Pairing keys" not in _run(SILENT)["dialog"]
 
 
 def test_a_backend_without_the_command_draws_nothing() -> None:

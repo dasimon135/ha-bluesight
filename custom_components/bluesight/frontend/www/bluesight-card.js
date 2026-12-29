@@ -89,6 +89,9 @@ function svgElement(tag, attrs) {
   return el;
 }
 
+// How long a folded card waits before asking again for keys nobody reported yet.
+const KEYS_RETRY_MS = 60000;
+
 // Material Design's "key", the one glyph the pairing-key grid needs.
 const KEY_PATH =
   "M7 14C5.9 14 5 13.1 5 12S5.9 10 7 10 9 10.9 9 12 8.1 14 7 14M12.6 10C11.8 7.7 9.6 6 7 6" +
@@ -1707,19 +1710,24 @@ class BlueSightCard extends HTMLElement {
   /**
    * Ask for the grid, and draw what comes back.
    *
-   * Once when the popup opens, because the section exists only if some proxy
-   * reports its keys; then on every repaint while it is unfolded, so that a
-   * device changing proxy moves in the grid. What is on screen stays there
-   * until the answer lands. No answer draws nothing: a backend without the
-   * command has no section rather than an error nobody can act on.
+   * The section exists only if some proxy reports its keys, so a folded card
+   * asks until one does, at most once a minute: a card on a dashboard outlives
+   * a restart, and the proxies come back after it does. Unfolded, it asks on
+   * every repaint, so that a device changing proxy moves in the grid. What is
+   * on screen stays there until the answer lands. No answer draws nothing: a
+   * backend without the command has no section rather than an error nobody can
+   * act on.
    */
   _refreshKeys() {
     if (!this._keysEl) return;
     if (this._keysData) this._drawKeys();
-    if (this._keysAsked && !this._keysOpen) return;
+    if (!this._keysOpen) {
+      if (this._keysReported()) return;
+      if (Date.now() - this._keysAskedAt < KEYS_RETRY_MS) return;
+    }
     const hass = this._hass;
     if (!hass || typeof hass.callWS !== "function") return;
-    this._keysAsked = true;
+    this._keysAskedAt = Date.now();
     const token = (this._keysToken = (this._keysToken || 0) + 1);
     hass
       .callWS({ type: "bluesight/pairing_keys" })
@@ -1729,6 +1737,12 @@ class BlueSightCard extends HTMLElement {
         this._drawKeys();
       })
       .catch(() => {});
+  }
+
+  /** Whether the last answer holds a proxy that reports its keys. */
+  _keysReported() {
+    const proxies = (this._keysData || {}).proxies;
+    return Array.isArray(proxies) && proxies.some((proxy) => proxy.reported);
   }
 
   _drawKeys() {
@@ -1747,7 +1761,7 @@ class BlueSightCard extends HTMLElement {
     this._keysDrawn = drawn;
 
     host.innerHTML = "";
-    if (!proxies.some((proxy) => proxy.reported)) return;
+    if (!this._keysReported()) return;
 
     const toggle = document.createElement("button");
     toggle.className = "keys-toggle";
@@ -2012,15 +2026,12 @@ class BlueSightCard extends HTMLElement {
       card.appendChild(this._devicesEl);
     }
     card.appendChild(this._incidentsEl);
-    // The pairing keys, in the one-line card's popup only: a grid the width of
-    // the fleet is something to look up, not to keep on a dashboard.
-    this._keysEl = null;
-    if (this._owner) {
-      this._keysEl = document.createElement("div");
-      this._keysEl.className = "keys";
-      this._keysDrawn = null;
-      card.appendChild(this._keysEl);
-    }
+    // The pairing keys, folded: a grid the width of the fleet is something to
+    // look up, not to keep open on a dashboard.
+    this._keysEl = document.createElement("div");
+    this._keysEl.className = "keys";
+    this._keysDrawn = null;
+    card.appendChild(this._keysEl);
 
     // Reset shadow root (handles a re-build after setConfig).
     this.shadowRoot.innerHTML = "";
@@ -3804,8 +3815,8 @@ class BlueSightCard extends HTMLElement {
         font-weight: 500;
       }
       .keys-proxy {
-        min-width: 60px;
-        padding: 4px;
+        min-width: 44px;
+        padding: 4px 2px;
         vertical-align: bottom;
         font-size: 0.72rem;
         color: var(--secondary-text-color, #888);
@@ -3815,7 +3826,7 @@ class BlueSightCard extends HTMLElement {
         position: sticky;
         inset-inline-start: 0;
         z-index: 1;
-        min-width: 96px;
+        min-width: 72px;
         max-width: 150px;
         padding: 6px 8px 6px 0;
         text-align: start;
@@ -3837,7 +3848,7 @@ class BlueSightCard extends HTMLElement {
         color: var(--secondary-text-color, #888);
       }
       .keys-cell {
-        padding: 4px;
+        padding: 4px 2px;
         text-align: center;
       }
       .keys-mark {
@@ -4030,7 +4041,7 @@ class BlueSightCard extends HTMLElement {
             1 + Math.ceil((drawn * 64) / 50) + (devices > DEVICE_TILES_SHOWN ? 1 : 0);
         }
       }
-      return rowsSize;
+      return rowsSize + this._keysUnits();
     }
     let size = 2; // card header + incident area
     for (const entityId of proxies) {
@@ -4039,7 +4050,15 @@ class BlueSightCard extends HTMLElement {
         this._labelLineCount(entityId, states)
       );
     }
-    return size;
+    return size + this._keysUnits();
+  }
+
+  /** The pairing-key section's height: its heading, then the grid if unfolded. */
+  _keysUnits() {
+    if (!this._keysReported()) return 0;
+    if (!this._keysOpen) return 1;
+    // Per device a ~38px row, plus the column heads and the legend.
+    return 3 + (this._keysData.devices || []).length;
   }
 
   /**

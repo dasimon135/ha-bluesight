@@ -100,6 +100,11 @@ def _tap(config=None, ws=TIMELINE, **scenario):
 # --- the tile is a button ---------------------------------------------------
 
 
+def _timelines(result) -> list[dict]:
+    """The timelines asked for. The card also asks for the pairing keys, on its own."""
+    return [m for m in result["ws"] if m["type"] != "bluesight/pairing_keys"]
+
+
 def test_a_device_tile_is_a_button_to_the_keyboard() -> None:
     result = _run({"layout": "rings"}, _manon_states())
     attrs = next(v for k, v in result["attrs"].items() if k.startswith("device-tile"))
@@ -110,7 +115,7 @@ def test_a_device_tile_is_a_button_to_the_keyboard() -> None:
 def test_nothing_opens_until_a_tile_is_tapped() -> None:
     result = _run({"layout": "rings"}, _manon_states(), ws=TIMELINE)
     assert "detail-title" not in result["dialog"]
-    assert result["ws"] == []
+    assert _timelines(result) == []
 
 
 # --- the detail -------------------------------------------------------------
@@ -120,7 +125,7 @@ def test_a_tap_opens_the_detail_and_asks_for_that_devices_timeline() -> None:
     result = _tap()
     assert "detail-title" in result["dialog"]
     assert "Madoka Manon" in result["dialog"]
-    assert result["ws"] == [{"type": "bluesight/device_timeline", "address": MANON}]
+    assert _timelines(result) == [{"type": "bluesight/device_timeline", "address": MANON}]
 
 
 def test_enter_opens_it_too() -> None:
