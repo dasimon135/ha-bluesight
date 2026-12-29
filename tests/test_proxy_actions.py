@@ -56,7 +56,7 @@ class _Coordinator:
         )
         self.async_request_refresh = AsyncMock()
 
-    def proxy_device_id_for(self, source):
+    def proxy_device_id_for(self, source, *, from_snapshot=False):
         return self.proxies.get(source)
 
 
@@ -653,3 +653,27 @@ async def test_sending_back_is_not_offered_again_for_half_an_hour(world) -> None
     assert _send_back(world) == ""
     world.coordinator.now += 1801
     assert _send_back(world) == "AtomeMesh"
+
+
+async def test_offering_the_disconnect_reads_the_snapshot_not_the_registry(world) -> None:
+    """The offer is worked out for every open incident on every snapshot, twice
+    (the Repair, then the event). Each time used to index the whole device
+    registry again; the snapshot that just ran already holds the answer."""
+    asked: list[bool] = []
+    plain = world.coordinator.proxy_device_id_for
+
+    def _lookup(source, *, from_snapshot=False):
+        asked.append(from_snapshot)
+        return plain(source)
+
+    world.coordinator.proxy_device_id_for = _lookup
+    async_mock_service(world.hass, "esphome", ACTION)
+
+    assert proxy_actions.can_disconnect(world.hass, world.coordinator, PROXY, DEV)
+    assert asked == [True]
+
+    # A person's click still reads the registry as it is now.
+    await proxy_actions.async_disconnect_device(
+        world.hass, world.coordinator, PROXY, DEV
+    )
+    assert asked[1:] and not any(asked[1:])

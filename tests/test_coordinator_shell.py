@@ -1903,3 +1903,55 @@ def test_home_assistant_stopping_asks_for_a_write_whatever_the_interval(monkeypa
     c.async_save_before_stop()
 
     assert c._store.saved["last_seen"] == {"D0:CF:13:0F:05:5A": 1_700_000_000.0}
+
+
+def _one_proxy_coordinator(monkeypatch, builds: list[int]):
+    c = _bare_coordinator()
+
+    class _FakeAlloc:
+        source, slots, free, allocated = "AA", 3, 3, []
+
+    class _FakeMgr:
+        def async_current_allocations(self, source=None):
+            return [_FakeAlloc()]
+
+        def async_current_scanners(self):
+            return []
+
+    def _index():
+        builds.append(1)
+        return DeviceIndex({}, {"AA": "dev_proxy"})
+
+    c._manager = _FakeMgr()
+    c.hass = object()
+    c._build_device_index = _index
+    monkeypatch.setattr(coordinator_module.er, "async_get", lambda hass: None)
+    return c
+
+
+def test_a_lookup_from_the_snapshot_does_not_index_the_registry_again(monkeypatch):
+    """Publishing the incidents asks which device a proxy is, per incident and
+    more than once. The snapshot that precedes it has just indexed the whole
+    registry; doing it again for each question is the cost that grows with the
+    number of open incidents."""
+    builds: list[int] = []
+    c = _one_proxy_coordinator(monkeypatch, builds)
+
+    c._snapshot()
+    assert len(builds) == 1
+
+    answers = [c.proxy_device_id_for("AA", from_snapshot=True) for _ in range(5)]
+    assert answers == ["dev_proxy"] * 5
+    assert len(builds) == 1
+
+    # A click is not a snapshot: it reads the registry as it is now.
+    assert c.proxy_device_id_for("AA") == "dev_proxy"
+    assert len(builds) == 2
+
+
+def test_a_lookup_from_the_snapshot_before_any_snapshot_reads_the_registry(monkeypatch):
+    builds: list[int] = []
+    c = _one_proxy_coordinator(monkeypatch, builds)
+
+    assert c.proxy_device_id_for("AA", from_snapshot=True) == "dev_proxy"
+    assert len(builds) == 1

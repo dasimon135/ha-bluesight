@@ -120,11 +120,22 @@ def _restart_entity(
 
 
 def _disconnect_service(
-    hass: HomeAssistant, coordinator: BlueSightCoordinator, source: str
+    hass: HomeAssistant,
+    coordinator: BlueSightCoordinator,
+    source: str,
+    *,
+    from_snapshot: bool = False,
 ) -> str:
     """The ESPHome action that closes a connection on ``source``; raises if the
-    proxy does not have it."""
-    device_id = coordinator.proxy_device_id_for(source)
+    proxy does not have it.
+
+    ``from_snapshot`` is for the offer, worked out on every snapshot; see
+    :meth:`.coordinator.BlueSightCoordinator.proxy_device_id_for`.
+    """
+    if from_snapshot:
+        device_id = coordinator.proxy_device_id_for(source, from_snapshot=True)
+    else:
+        device_id = coordinator.proxy_device_id_for(source)
     device = dr.async_get(hass).async_get(device_id) if device_id else None
     if device is None:
         raise refusal("proxy_unknown", source=source)
@@ -161,7 +172,9 @@ def can_disconnect(
     if coordinator.ledger.disconnect_tried(source, address):
         return False
     try:
-        _disconnect_service(hass, coordinator, normalize_address(source))
+        _disconnect_service(
+            hass, coordinator, normalize_address(source), from_snapshot=True
+        )
     except ServiceValidationError:
         return False
     return True
