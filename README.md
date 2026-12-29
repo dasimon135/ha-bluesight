@@ -432,7 +432,8 @@ button:
 ESPHome gives its *safe mode* and *factory reset* buttons the same `restart`
 class. BlueSight never presses those: a factory reset wipes the proxy's pairing
 keys. A proxy with no plain restart button, or with more than one, is refused
-rather than guessed at, and gets no Repair.
+rather than guessed at, and gets no Repair. The same goes while the button is
+unavailable, on a proxy that is offline for instance.
 
 **What keeps it safe:**
 
@@ -484,7 +485,7 @@ device's connections over the day (`connection_history`).
 
 | Entity | Type | State | Key attributes |
 | --- | --- | --- | --- |
-| `sensor.<proxy>_slots_used` | sensor | slots allocated on that proxy | `total`, `free`, `allocated` (list of MACs), `allocated_devices` (list of `{address, name, device_id, path, history}`, same slots in the same order), `source` |
+| `sensor.<proxy>_slots_used` | sensor | slots allocated on that proxy | `total`, `free`, `allocated` (list of MACs), `allocated_devices` (list of `{address, name, device_id, path, history}`, same slots in the same order, kept out of the recorder), `source` |
 | `sensor.<proxy>_slots_free` | sensor | slots still free on that proxy | — |
 | `binary_sensor.<proxy>_online` | binary_sensor (`connectivity`) | `on` while the proxy is a registered scanner | — |
 | `sensor.<proxy>_last_device_seen` | sensor (`duration`, seconds) | seconds since that proxy last heard an advertisement; for an offline proxy, since it was last seen online, across restarts | `device_count`, `connectable`, `online` |

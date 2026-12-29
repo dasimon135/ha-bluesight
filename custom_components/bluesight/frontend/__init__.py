@@ -51,6 +51,54 @@ def card_fingerprint(path: Path | None = None) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
+def _resource_mode(lovelace: Any) -> str:
+    """How Lovelace stores its resources: "storage" when we may write to them.
+
+    `resource_mode` first: where both exist, `mode` is how the dashboards are
+    stored, which is a different question. `mode` alone is an older core.
+    Default to "yaml" when neither is readable: not writing is the safe failure.
+    """
+    return getattr(lovelace, "resource_mode", getattr(lovelace, "mode", "yaml"))
+
+
+async def _async_ensure_loaded(resources: Any) -> None:
+    """Read the resource store if nothing has yet, as during startup."""
+    if not getattr(resources, "loaded", True):
+        await resources.async_load()
+        resources.loaded = True
+
+
+async def async_remove_resource(hass: Any) -> None:
+    """Remove the card from the Lovelace resources, for when BlueSight goes.
+
+    Only the URL this integration serves, which stops resolving with it. A
+    ``/local`` copy is the user's own file and still loads. Never raises: a
+    leftover resource must not stop BlueSight from being deleted.
+    """
+    lovelace = hass.data.get("lovelace")
+    if lovelace is None or _resource_mode(lovelace) != "storage":
+        return
+    resources = getattr(lovelace, "resources", None)
+    if resources is None:
+        return
+    try:
+        await _async_ensure_loaded(resources)
+        for item in list(resources.async_items() or []):
+            url = str(item.get("url", "")).split("?", 1)[0]
+            if url == f"{URL_BASE}/{CARD_FILENAME}":
+                await resources.async_delete_item(item["id"])
+                _LOGGER.debug("Removed Lovelace resource %s", item["url"])
+    # Deliberately broad, as when registering.
+    except Exception:
+        _LOGGER.warning(
+            "Could not remove the BlueSight card from the Lovelace resources; "
+            "delete %s/%s there by hand",
+            URL_BASE,
+            CARD_FILENAME,
+            exc_info=True,
+        )
+
+
 class JSModuleRegistration:
     """Serve the card, and register it as a Lovelace resource when we may."""
 
@@ -93,11 +141,7 @@ class JSModuleRegistration:
             _LOGGER.debug("Lovelace not loaded; card served but not registered")
             return
 
-        # `resource_mode` first: where both exist, `mode` is how the dashboards
-        # are stored, which is a different question. `mode` alone is an older
-        # core. Default to "yaml" when neither is readable: not writing is the
-        # safe failure.
-        mode = getattr(lovelace, "resource_mode", getattr(lovelace, "mode", "yaml"))
+        mode = _resource_mode(lovelace)
         if mode != "storage":
             _LOGGER.debug("Lovelace in %s mode; resource left to the user", mode)
             return
@@ -127,12 +171,9 @@ class JSModuleRegistration:
             return
 
         try:
-            # During startup the collection may not have read its store yet.
-            # Listing it first would report empty and duplicate a resource the
-            # user already has.
-            if not getattr(resources, "loaded", True):
-                await resources.async_load()
-                resources.loaded = True
+            # Listing an unread store would report it empty, and duplicate a
+            # resource the user already has.
+            await _async_ensure_loaded(resources)
 
             existing = self._find_existing(resources.async_items() or [])
             if existing is None:

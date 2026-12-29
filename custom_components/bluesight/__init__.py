@@ -46,7 +46,7 @@ from .const import (
 from .coordinator import BlueSightCoordinator
 from .device_index import looks_like_mac, own_proxy_records
 from .events import IncidentEvents
-from .frontend import JSModuleRegistration, card_fingerprint
+from .frontend import JSModuleRegistration, async_remove_resource, card_fingerprint
 from .locale import read_catalogues
 from .model import normalize_address
 from .notify import NotificationManager
@@ -233,8 +233,10 @@ async def _async_end_all_pauses(hass: HomeAssistant) -> None:
 async def async_remove_entry(
     hass: HomeAssistant, entry: BlueSightConfigEntry
 ) -> None:
-    """BlueSight is being deleted: end every pause it applied."""
+    """BlueSight is being deleted: end every pause it applied, and take its
+    card off the dashboard resources."""
     await _async_end_all_pauses(hass)
+    await async_remove_resource(hass)
 
 
 async def _async_setup_card(

@@ -16,7 +16,11 @@ import pytest
 
 pytest.importorskip("homeassistant.components.http")
 
-from custom_components.bluesight.frontend import CARD_FILENAME, JSModuleRegistration
+from custom_components.bluesight.frontend import (
+    CARD_FILENAME,
+    JSModuleRegistration,
+    async_remove_resource,
+)
 
 VERSION = "0.4.0"
 EXPECTED_URL = f"/bluesight/{CARD_FILENAME}?v={VERSION}"
@@ -47,6 +51,7 @@ class _FakeResources:
         self.loaded = loaded
         self.created: list[dict] = []
         self.updated: list[tuple[str, dict]] = []
+        self.deleted: list[str] = []
         self.load_calls = 0
 
     def async_items(self) -> list[dict]:
@@ -61,6 +66,9 @@ class _FakeResources:
 
     async def async_update_item(self, item_id: str, item: dict) -> None:
         self.updated.append((item_id, item))
+
+    async def async_delete_item(self, item_id: str) -> None:
+        self.deleted.append(item_id)
 
 
 class _ExplodingResources(_FakeResources):
@@ -301,3 +309,47 @@ def test_the_shipped_card_is_fingerprinted_by_default() -> None:
 
     assert card_fingerprint() == card_fingerprint(CARD_DIR / CARD_FILENAME)
     assert len(card_fingerprint()) == 12
+
+
+async def test_removing_bluesight_removes_its_resource_and_no_other() -> None:
+    """Nothing serves the card once BlueSight is gone: left behind, the entry
+    is a 404 on every dashboard load. The ``/local`` file is the user's own."""
+    resources = _FakeResources(
+        [
+            {"id": "ours", "type": "module", "url": f"/bluesight/{CARD_FILENAME}?v=old"},
+            {"id": "theirs", "type": "module", "url": f"/local/{CARD_FILENAME}"},
+            {"id": "other", "type": "module", "url": "/hacsfiles/other/other.js"},
+        ],
+        loaded=False,
+    )
+
+    await async_remove_resource(_FakeHass(_FakeLovelace(resources=resources)))
+
+    assert resources.load_calls == 1
+    assert resources.deleted == ["ours"]
+
+
+async def test_removing_bluesight_leaves_yaml_resources_alone() -> None:
+    resources = _FakeResources([{"id": "ours", "type": "module", "url": EXPECTED_URL}])
+
+    await async_remove_resource(_FakeHass(_FakeLovelace("yaml", resources)))
+
+    assert resources.deleted == []
+
+
+async def test_removing_bluesight_without_lovelace_does_nothing() -> None:
+    await async_remove_resource(_FakeHass())
+
+
+async def test_a_resource_that_cannot_be_removed_does_not_block_the_removal(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class _Stuck(_FakeResources):
+        async def async_delete_item(self, item_id: str) -> None:
+            raise _Boom("storage is unhappy")
+
+    resources = _Stuck([{"id": "ours", "type": "module", "url": EXPECTED_URL}])
+
+    await async_remove_resource(_FakeHass(_FakeLovelace(resources=resources)))
+
+    assert "Could not remove" in caplog.text

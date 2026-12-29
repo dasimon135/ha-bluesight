@@ -154,6 +154,7 @@
           "incident_resolved": "Cet incident est déjà résolu : rien n'a été fait.",
           "proxy_unknown": "Aucun appareil Home Assistant n'est connu pour le proxy {source}.",
           "no_restart_button": "{proxy} n'a pas un unique bouton de redémarrage que BlueSight puisse presser. Ajoutez `button: - platform: restart` à sa configuration ESPHome.",
+          "restart_unavailable": "{proxy} ne peut pas être redémarré d'ici : son bouton de redémarrage est indisponible. Le proxy est hors ligne, ou son bouton est désactivé dans Home Assistant.",
           "restart_cooldown": "BlueSight a redémarré {proxy} il y a moins de 10 minutes. Réessayez dans {minutes} min.",
           "disconnect_unsupported": "{proxy} ne sait pas fermer une seule connexion. Ajoutez `disconnect_action: true` au bloc `bluesight:` de sa configuration ESPHome.",
           "device_not_on_proxy": "{proxy} ne tient aucune connexion avec {address} : rien n'a été fait.",
@@ -179,6 +180,7 @@
           "incident_resolved": "Cet incident est déjà résolu : rien n'a été fait.",
           "proxy_unknown": "Aucun appareil Home Assistant n'est connu pour le proxy {source}.",
           "no_restart_button": "{proxy} n'a pas un unique bouton de redémarrage que BlueSight puisse presser. Ajoutez `button: - platform: restart` à sa configuration ESPHome.",
+          "restart_unavailable": "{proxy} ne peut pas être redémarré d'ici : son bouton de redémarrage est indisponible. Le proxy est hors ligne, ou son bouton est désactivé dans Home Assistant.",
           "restart_cooldown": "BlueSight a redémarré {proxy} il y a moins de 10 minutes. Réessayez dans {minutes} min.",
           "disconnect_unsupported": "{proxy} ne sait pas fermer une seule connexion. Ajoutez `disconnect_action: true` au bloc `bluesight:` de sa configuration ESPHome.",
           "device_not_on_proxy": "{proxy} ne tient aucune connexion avec {address} : rien n'a été fait.",
@@ -204,6 +206,7 @@
           "incident_resolved": "Cet incident est déjà résolu : rien n'a été fait.",
           "proxy_unknown": "Aucun appareil Home Assistant n'est connu pour le proxy {source}.",
           "no_restart_button": "{proxy} n'a pas un unique bouton de redémarrage que BlueSight puisse presser. Ajoutez `button: - platform: restart` à sa configuration ESPHome.",
+          "restart_unavailable": "{proxy} ne peut pas être redémarré d'ici : son bouton de redémarrage est indisponible. Le proxy est hors ligne, ou son bouton est désactivé dans Home Assistant.",
           "restart_cooldown": "BlueSight a redémarré {proxy} il y a moins de 10 minutes. Réessayez dans {minutes} min.",
           "disconnect_unsupported": "{proxy} ne sait pas fermer une seule connexion. Ajoutez `disconnect_action: true` au bloc `bluesight:` de sa configuration ESPHome.",
           "device_not_on_proxy": "{proxy} ne tient aucune connexion avec {address} : rien n'a été fait.",
@@ -229,6 +232,7 @@
           "incident_resolved": "Cet incident est déjà résolu : rien n'a été fait.",
           "proxy_unknown": "Aucun appareil Home Assistant n'est connu pour le proxy {source}.",
           "no_restart_button": "{proxy} n'a pas un unique bouton de redémarrage que BlueSight puisse presser. Ajoutez `button: - platform: restart` à sa configuration ESPHome.",
+          "restart_unavailable": "{proxy} ne peut pas être redémarré d'ici : son bouton de redémarrage est indisponible. Le proxy est hors ligne, ou son bouton est désactivé dans Home Assistant.",
           "restart_cooldown": "BlueSight a redémarré {proxy} il y a moins de 10 minutes. Réessayez dans {minutes} min.",
           "disconnect_unsupported": "{proxy} ne sait pas fermer une seule connexion. Ajoutez `disconnect_action: true` au bloc `bluesight:` de sa configuration ESPHome.",
           "device_not_on_proxy": "{proxy} ne tient aucune connexion avec {address} : rien n'a été fait.",
@@ -278,6 +282,9 @@
     },
     "no_restart_button": {
       "message": "{proxy} n'a pas un unique bouton de redémarrage que BlueSight puisse presser. Ajoutez `button: - platform: restart` à sa configuration ESPHome."
+    },
+    "restart_unavailable": {
+      "message": "{proxy} ne peut pas être redémarré d'ici : son bouton de redémarrage est indisponible. Le proxy est hors ligne, ou son bouton est désactivé dans Home Assistant."
     },
     "restart_cooldown": {
       "message": "BlueSight a redémarré {proxy} il y a moins de 10 minutes. Réessayez dans {minutes} min."

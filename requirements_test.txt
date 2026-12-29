@@ -10,7 +10,7 @@
 # Home Assistant + its custom-component test harness (provides the `hass`
 # fixture, enable_custom_integrations, socket guard, etc.). Pinning phcc pins a
 # matching Home Assistant release; the per-component pins below must match it.
-pytest-homeassistant-custom-component==0.13.346
+pytest-homeassistant-custom-component==0.13.375
 pytest-cov
 
 # Requirements of the HA bluetooth/usb components. BlueSight's config flow and
@@ -18,14 +18,14 @@ pytest-cov
 # imports the usb component (serialx / aiousbwatcher) and the bluetooth stack;
 # phcc does NOT install per-component requirements, so they are listed here.
 # Versions track the Home Assistant release pinned by phcc above.
-home-assistant-frontend==20260624.5
-aioesphomeapi==45.3.1
+home-assistant-frontend==20260930.5
+aioesphomeapi==46.6.0
 aiousbwatcher==1.1.2
 bleak==3.0.2
-bleak-retry-connector==4.6.1
+bleak-retry-connector==4.7.1
 bluetooth-adapters==2.4.0
 bluetooth-auto-recovery==1.6.4
-bluetooth-data-tools==1.29.18
+bluetooth-data-tools==1.29.24
 dbus-fast==5.0.22
-habluetooth==6.26.5
-serialx==1.8.2
+habluetooth==7.1.2
+serialx==1.11.0
