@@ -11,7 +11,11 @@ to report a reading connects 288 times a day by design.
 """
 from __future__ import annotations
 
-from custom_components.bluesight.history import ConnectionHistory, DeviceHistory
+from custom_components.bluesight.history import (
+    MAX_EVENTS,
+    ConnectionHistory,
+    DeviceHistory,
+)
 
 A = "D0:CF:13:0F:05:5A"
 B = "D0:CF:13:0E:C9:2A"
@@ -323,3 +327,46 @@ def test_observed_is_limited_to_what_the_window_still_reaches():
     fresh, _fresh_clock = _history()
     fresh.restore(saved.export(), downtime_s=DAY - 1000.0)
     assert fresh.observed_s() == 1000.0
+
+
+def test_a_device_reconnecting_all_day_keeps_a_bounded_number_of_events():
+    """One connection is one entry kept in memory and written to the store.
+
+    A device in a storm reconnects every few seconds, which is thousands of
+    entries a day for one address, saved again at every write. Past the cap
+    the oldest go first, exactly as if they had aged out of the window.
+    """
+    history, clock = _history()
+    history.update([])
+    for turn in range(MAX_EVENTS + 500):
+        clock.now += 1
+        history.update([(A if turn % 2 else B, DEV)])
+        clock.now += 1
+        history.update([])
+
+    day = history.for_address(DEV)
+    assert day.connections == MAX_EVENTS
+    # Every kept connection came through the other proxy than the one before
+    # it, the first one included: it is judged against the newest one dropped.
+    assert day.proxy_changes == MAX_EVENTS
+    assert len(history.export()["events"][DEV]) == MAX_EVENTS
+
+
+def test_a_saved_history_over_the_cap_is_cut_to_its_newest_events():
+    """A file written before the cap existed can hold more than it."""
+    saved, clock = _history()
+    saved.update([])
+    clock.now += 10
+    saved.update([(A, DEV)])
+    data = saved.export()
+    data["events"][DEV] = [
+        [float(age), A] for age in range(MAX_EVENTS + 300, 0, -1)
+    ]
+
+    history, _ = _history()
+    history.restore(data, downtime_s=0)
+    history.update([])  # the first snapshot after a restart
+
+    assert history.for_address(DEV).connections == MAX_EVENTS
+    ages = [age for age, _ in history.export()["events"][DEV]]
+    assert max(ages) == MAX_EVENTS

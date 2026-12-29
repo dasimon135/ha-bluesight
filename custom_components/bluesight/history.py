@@ -43,6 +43,12 @@ HOUR_S = 3600.0
 #: nobody can read at that density.
 MAX_STAYS = 96
 
+#: Most connections kept per device. Each one is an entry in memory and in the
+#: saved file, and a device in a storm reconnects every few seconds: thousands
+#: a day for one address. Past this the oldest are dropped as if they had aged
+#: out, so the count stops here. One connection every 43 seconds, all day.
+MAX_EVENTS = 2000
+
 #: Two stays through the same proxy this close are one in the timeline: a flap
 #: of a few seconds says nothing the stay around it does not.
 MERGE_GAP_S = 60.0
@@ -147,7 +153,9 @@ class ConnectionHistory:
         cutoff = now - self.window_s
         for address in list(self._events):
             events = self._events[address]
-            while events and events[0][0] <= cutoff:
+            while events and (
+                events[0][0] <= cutoff or len(events) > MAX_EVENTS
+            ):
                 self._before[address] = events.popleft()[1]
             if not events:
                 # Nothing left to judge a change against: the device has been

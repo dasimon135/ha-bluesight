@@ -226,6 +226,8 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         # connected device stops advertising and every scanner forgets it
         # minutes later.
         self._path_tracker = PathTracker()
+        # Proxy source -> registry device, as the last snapshot resolved it.
+        self._snapshot_proxy_index: dict[str, str] | None = None
         # Every slot appearance per device over the last day: how often each
         # one reconnects, and through how many proxies. Published, not judged;
         # see :mod:`.history`. In memory only, like the saturation windows, and
@@ -376,12 +378,25 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         :func:`.proxy_actions.describe_paused`."""
         return proxy_actions.describe_paused(self.hass, self.ledger)
 
-    def proxy_device_id_for(self, source: str) -> str | None:
-        """The registry device of a proxy, by scanner record first."""
+    def proxy_device_id_for(
+        self, source: str, *, from_snapshot: bool = False
+    ) -> str | None:
+        """The registry device of a proxy, by scanner record first.
+
+        ``from_snapshot`` answers from the index the last snapshot built, for
+        the questions asked while its incidents are published: once per open
+        incident, more than once, each of which used to index the whole device
+        registry again. A person's click leaves it off and reads the registry
+        as it is now.
+        """
+        source = normalize_address(source)
+        cached = getattr(self, "_snapshot_proxy_index", None)
+        if from_snapshot and cached is not None:
+            return cached.get(source)
         index = self._build_device_index()
         return build_proxy_index(
             self._scanner_device_records(), index.proxies
-        ).get(normalize_address(source))
+        ).get(source)
 
     async def async_setup(self) -> None:
         """Take the first snapshot, then start the push subscription.
@@ -733,6 +748,8 @@ class BlueSightCoordinator(DataUpdateCoordinator[BlueSightData]):
         # built once per snapshot above and merely closed over here, so the
         # per-proxy work is one dict lookup plus one entity-registry query.
         proxy_index = build_proxy_index(self._scanner_device_records(), index.proxies)
+        # Kept for `proxy_device_id_for(..., from_snapshot=True)`.
+        self._snapshot_proxy_index = proxy_index
         telemetry = read_fleet_telemetry(
             [h.source for h in health] + [p.source for p in proxies],
             proxy_index.get,
