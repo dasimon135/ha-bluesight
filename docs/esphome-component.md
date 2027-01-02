@@ -58,7 +58,7 @@ the file to trust if the two ever disagree.
 
 ```yaml
 external_components:
-  - source: github://dasimon135/ha-bluesight@v0.15.1
+  - source: github://dasimon135/ha-bluesight@v0.16.0
     components: [bluesight]
 ```
 

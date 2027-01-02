@@ -685,6 +685,9 @@ proxies.
   holds each device, says when one has settled elsewhere, and offers to send it
   back. See
   [A device away from its usual proxy](#a-device-away-from-its-usual-proxy).
+- **0.16.0: pairing keys (shipped).** The card shows which proxy holds a pairing
+  key for which device, on proxies that run the ESPHome component. Display only.
+  See [the card's page](docs/card.md).
 
 ## Known limitations
 
