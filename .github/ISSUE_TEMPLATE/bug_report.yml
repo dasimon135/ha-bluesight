@@ -29,8 +29,8 @@ body:
     id: integration-version
     attributes:
       label: BlueSight version
-      description: Settings > Marketplace -> BlueSight (e.g. 0.15.1)
-      placeholder: "0.15.1"
+      description: Settings > Marketplace -> BlueSight (e.g. 0.16.0)
+      placeholder: "0.16.0"
     validations:
       required: true
   - type: textarea

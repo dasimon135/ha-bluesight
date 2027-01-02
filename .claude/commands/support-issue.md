@@ -111,6 +111,8 @@ A fix that is only on `main` is not in their installation yet.
 | Slot counts wrong, proxies missing, addresses odd | `adapter.py`, `model.py` (`normalize_address`, `ProxySlots`), `tests/test_adapter.py`, `tests/test_adapter_scanner.py` |
 | A device or proxy has the wrong name, or none | `device_index.py`, `tests/test_device_index.py`, `tests/test_proxy_display_name.py` |
 | Which proxy a device uses, signal quality | `path.py`, `tests/test_path.py`, README § *Which proxy, and why* |
+| "Usually on ...", "Send back to ..." | `usual_proxy.py`, `tests/test_usual_proxy.py`, README § *A device away from its usual proxy* |
+| Pairing keys grid: absent, a proxy shown as not reported, an unknown address | `pairing_keys.py`, `api.py`, `tests/test_pairing_keys.py`, `tests/test_card_keys.py`, `docs/card.md` |
 | Connection counts, timelines | `history.py`, `api.py`, `tests/test_history*.py`, `tests/test_proxy_timeline.py`, README § *How often each device connects* |
 | Saturation sensor, "this proxy is often full" | `saturation.py`, `saturation_notice.py`, `tests/test_saturation*.py`, README § *Saturation is measured, and only a Repair judges it* |
 | Entities, sensor values, binary sensors | `sensor.py`, `binary_sensor.py`, `coordinator_data.py`, `tests/test_sensor.py`, `tests/test_binary_sensor.py`, README § *Entities* |

@@ -315,10 +315,19 @@ layout: tile
 popup_layout: rings
 ```
 
+An offline proxy is faded and draws no segments and no devices, because its last
+known occupants are the thing you must not believe. The rings flow into as many
+columns as the card is wide, so a phone gets two and a wide section more.
+
+Nothing here is a verdict. Like the signal line, the colours only name a band,
+and no incident is raised from them. `layout: full` stays the default, so a
+stored config means what it always meant.
+
 **Pairing keys, per proxy.** The `full` and `rings` layouts, on a dashboard or in
-the popup of the one-line card, end with a folded *Pairing keys* section: one column per proxy, one row per device that has a key
-somewhere. A device that needs pairing can only reconnect through a proxy that
-holds its key, so this is what to look at before moving or resetting one. Each
+the popup of the one-line card, end with a folded *Pairing keys* section: one
+column per proxy, one row per device that has a key somewhere. A device that
+needs pairing can only reconnect through a proxy that holds its key, so this is
+what to look at before moving or resetting one. Each
 cell is a key, a dash (no key) or a question mark (*not reported*: the proxy is
 offline, or does not run the
 [ESPHome component](esphome-component.md)), and a green circle marks the proxy
@@ -329,14 +338,6 @@ device that uses a private address can also show up that way.
 
 The section appears once at least one proxy reports its keys. It is asked for
 over `bluesight/pairing_keys`, and nothing is recorded.
-
-An offline proxy is faded and draws no segments and no devices, because its last
-known occupants are the thing you must not believe. The rings flow into as many
-columns as the card is wide, so a phone gets two and a wide section more.
-
-Nothing here is a verdict. Like the signal line, the colours only name a band,
-and no incident is raised from them. `layout: full` stays the default, so a
-stored config means what it always meant.
 
 ### Languages
 
